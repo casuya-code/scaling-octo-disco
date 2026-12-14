@@ -1,5 +1,5 @@
-/* ============================================================
-   Multi-Ratio Video & Thumbnail Studio — application logic
+﻿/* ============================================================
+   Multi-Ratio Video & Thumbnail Studio â€” application logic
    Presets live in presets.js; pure layout math in geometry.js.
    ============================================================ */
 (function () {
@@ -47,6 +47,7 @@
   let isRecording = false;
   let frameReady = false;
   let recorderRef = null;
+  let recordTimerId = null;
   let recordCancelled = false;
   let history = [];
   let historyIndex = -1;
@@ -88,7 +89,7 @@
   }
   function setRenderStatus(prefix) {
     const warn = cropWarning(currentRatio);
-    setStatus(warn ? prefix + ' — ' + warn + '.' : prefix);
+    setStatus(warn ? prefix + ' â€” ' + warn + '.' : prefix);
     updateExportSummary();
   }
 
@@ -108,7 +109,7 @@
 
     const inner = pageSize();
     if (!inner) {
-      put('esCrop', 'no canvas — PNG still only', 'warn-text');
+      put('esCrop', 'no canvas â€” PNG still only', 'warn-text');
     } else if (fit === 'cover') {
       const c = G.cropPercent(currentRatio, inner, fraction());
       const parts = [];
@@ -116,7 +117,7 @@
       if (c.w > 0) parts.push(c.w + '% width');
       put('esCrop', parts.length ? 'crops ' + parts.join(' + ') : 'no crop', parts.length ? 'warn-text' : 'good-text');
     } else {
-      put('esCrop', 'full — nothing cut', 'good-text');
+      put('esCrop', 'full â€” nothing cut', 'good-text');
     }
 
     const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 60));
@@ -124,8 +125,8 @@
 
     const secs = Math.max(2, Math.min(60, parseInt($('#recordSeconds').value, 10) || 18));
     put('esSave', currentUser
-      ? 'local library · ' + secs + 's · ' + ttlHours + 'h expiry'
-      : 'download only · ' + secs + 's');
+      ? 'local library Â· ' + secs + 's Â· ' + ttlHours + 'h expiry'
+      : 'download only Â· ' + secs + 's');
   }
 
   function cropWarning(target) {
@@ -310,22 +311,22 @@
     }
     savedThumbs.unshift({
       id: Date.now() + Math.random(), dataUrl: dataUrl,
-      label: r.ratio + ' (' + r.w + '×' + r.h + ')', ratioTag: r.ratio.replace(':', 'x')
+      label: r.ratio + ' (' + r.w + 'Ã—' + r.h + ')', ratioTag: r.ratio.replace(':', 'x')
     });
     renderThumbnails();
     return true;
   }
   async function captureThumbnail() {
     const hadCanvas = !!frameCanvas();
-    setStatus('Capturing ' + currentRatio.ratio + ' thumbnail…');
+    setStatus('Capturing ' + currentRatio.ratio + ' thumbnailâ€¦');
     const ok = await captureThumbnailForRatio(currentRatio);
     if (!ok) return;
     setStatus(hadCanvas
-      ? 'Captured thumbnail at ' + currentRatio.ratio + ' (' + currentRatio.w + '×' + currentRatio.h + ')'
-      : 'Captured ' + currentRatio.ratio + ' PNG as a static snapshot — this page has no <canvas>.');
+      ? 'Captured thumbnail at ' + currentRatio.ratio + ' (' + currentRatio.w + 'Ã—' + currentRatio.h + ')'
+      : 'Captured ' + currentRatio.ratio + ' PNG as a static snapshot â€” this page has no <canvas>.');
   }
   async function captureAllRatioThumbnails() {
-    setStatus('Capturing thumbnails for all ' + RATIOS.length + ' ratios…');
+    setStatus('Capturing thumbnails for all ' + RATIOS.length + ' ratiosâ€¦');
     for (const r of RATIOS.slice().reverse()) await captureThumbnailForRatio(r);
     setStatus('Captured thumbnails for all ' + RATIOS.length + ' ratios.');
   }
@@ -380,7 +381,7 @@
     }
     isRecording = true; recordCancelled = false;
     $('#recBtn').disabled = true; $('#recCancelBtn').disabled = false;
-    setStatus('Preparing stage…');
+    setStatus('Preparing stageâ€¦');
     renderPreview();
     await waitForFrameReady();
     if (!frameCanvas()) {
@@ -429,7 +430,7 @@
       const notes = [crop ? crop + '.' : '', ui.trim()].filter(Boolean).join(' Note: ');
       if (currentUser) {
         // Logged in: save to the local database library and keep a local download too.
-        setStatus('Saving ' + name + ' to your local library…');
+        setStatus('Saving ' + name + ' to your local libraryâ€¦');
         uploadVideo(blob, name).then(function (ok) {
           const extra = ok ? ' Saved to your local library (expires in ' + ttlHours + 'h).' : '';
           setStatus('Exported ' + target.label + ' video (' + secs + 's ' + fmt + ').' + (notes ? ' Note: ' + notes : '') + extra);
@@ -445,20 +446,26 @@
       }
     };
     const startMs = performance.now(), totalMs = secs * 1000;
-    try { drawFrameToExportCanvas(canvas, target); recorder.start(); }
+    function stopRecordingNow() {
+      if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
+      if (recorderRef && recorderRef.state !== 'inactive') {
+        try { recorderRef.stop(); } catch (err) { resetRecordingUI(); }
+      }
+    }
+    try { drawFrameToExportCanvas(canvas, target); recorder.start(500); }
     catch (err) { resetRecordingUI(); setStatus('Could not record: ' + err.message); return; }
-    function tick(now) {
-      if (!isRecording) return;
-      const elapsed = now - startMs;
+    function tick() {
+      if (!isRecording) { if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; } return; }
+      const elapsed = performance.now() - startMs;
       $('#recTimer').textContent = 'Recording: ' + Math.max(0, Math.ceil((totalMs - elapsed) / 1000)) + 's left';
-      try { drawFrameToExportCanvas(canvas, target); }
-      catch (err) { recorder.stop(); return; }
-      if (elapsed < totalMs) requestAnimationFrame(tick); else recorder.stop();
+      try { drawFrameToExportCanvas(canvas, target); } catch (err) { /* keep recording */ }
+      if (elapsed >= totalMs) stopRecordingNow();
     }
     const startNotes = [cropWarning(target) ? cropWarning(target) + '.' : '',
       bannerOverlapsSafeZone(target) ? 'the title banner will sit over the platform UI band.' : ''].filter(Boolean).join(' Note: ');
-    setStatus(startNotes ? 'Recording ' + target.label + ' — ' + startNotes : 'Recording ' + target.label + '…');
-    requestAnimationFrame(tick);
+    setStatus(startNotes ? 'Recording ' + target.label + ' - ' + startNotes : 'Recording ' + target.label + '...');
+    tick();
+    recordTimerId = setInterval(tick, Math.max(33, Math.floor(1000 / Math.max(1, fps))));
   }
   function resetRecordingUI() {
     isRecording = false;
@@ -604,13 +611,13 @@
 
   /* --------------------------- ratios --------------------------- */
   function makeRatio(ratio, w, h, platform, label) {
-    return { ratio: ratio, w: w, h: h, platform: platform || 'custom', label: label || ('Custom ' + ratio + ' (' + w + '×' + h + ')') };
+    return { ratio: ratio, w: w, h: h, platform: platform || 'custom', label: label || ('Custom ' + ratio + ' (' + w + 'Ã—' + h + ')') };
   }
   function selectRatio(btn) {
     $$('.ratio-tab').forEach(function (el) { el.classList.remove('active'); el.setAttribute('aria-pressed', 'false'); });
     btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true');
     currentRatio = makeRatio(btn.dataset.ratio, parseInt(btn.dataset.w, 10), parseInt(btn.dataset.h, 10), btn.dataset.platform, btn.dataset.label);
-    $('#activeSpec').textContent = currentRatio.label + ' • ' + currentRatio.w + '×' + currentRatio.h;
+    $('#activeSpec').textContent = currentRatio.label + ' â€¢ ' + currentRatio.w + 'Ã—' + currentRatio.h;
     fitFrameBox(); renderSafeZones(); setRenderStatus('Switched stage to ' + currentRatio.label);
   }
   function applyCustomRatio(silent) {
@@ -633,7 +640,7 @@
     btn.addEventListener('click', function () { selectRatio(btn); });
     $('#ratioTabs').appendChild(btn);
     selectRatio(btn);
-    if (silent !== true) setStatus('Custom ratio ' + w + '×' + h + ' added and selected.');
+    if (silent !== true) setStatus('Custom ratio ' + w + 'Ã—' + h + ' added and selected.');
     return btn;
   }
   function fitFrameBox() {
@@ -778,7 +785,7 @@
         const el = $('#' + id); if (el) el.disabled = true;
       });
       const lib = $('#libraryNote');
-      if (lib) lib.textContent = 'Unavailable in static mode — run the local server to save videos.';
+      if (lib) lib.textContent = 'Unavailable in static mode â€” run the local server to save videos.';
     }
     showAccount();
     updateExportSummary();
@@ -845,7 +852,7 @@
       const meta = document.createElement('div');
       meta.className = 'video-meta';
       const name = document.createElement('span');
-      name.textContent = v.name + ' • ' + fmtSize(v.size);
+      name.textContent = v.name + ' â€¢ ' + fmtSize(v.size);
       const exp = document.createElement('span');
       exp.textContent = 'expires ' + String(v.expires_at).replace('T', ' ').slice(0, 16);
       meta.appendChild(name); meta.appendChild(exp);
@@ -1009,7 +1016,7 @@
     updateOverlayBadge();
     updateExportSummary();
     checkAuth();
-    setStatus('Ready — ' + currentRatio.label);
+    setStatus('Ready â€” ' + currentRatio.label);
   }
   init();
 })();
