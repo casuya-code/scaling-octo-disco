@@ -68,24 +68,31 @@
           <option value="contain">Fit Inside (Shows Everything)</option>
           <option value="cover">Fill Frame (Crops to Fill)</option>
         </select>
-        <label class="field-label" for="recordSeconds">Duration (sec, max 60)</label>
-        <input type="number" id="recordSeconds" class="mock-input" min="2" max="60" value="18" />
-        <label class="field-label" for="recordFps">Recording FPS</label>
-        <select id="recordFps" class="mock-select" aria-label="Recording frames per second">
-          <option value="15">15 fps (lighter)</option>
-          <option value="24">24 fps</option>
-          <option value="30" selected>30 fps (default)</option>
-        </select>
+        <div class="field-row">
+          <div>
+            <label class="field-label" for="recordSeconds">Duration (s)</label>
+            <input type="number" id="recordSeconds" class="mock-input" min="2" max="60" value="18" />
+          </div>
+          <div>
+            <label class="field-label" for="recordFps">FPS</label>
+            <select id="recordFps" class="mock-select" aria-label="Recording frames per second">
+              <option value="15">15 fps (lighter)</option>
+              <option value="24">24 fps</option>
+              <option value="30" selected>30 fps</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       <div>
         <div class="section-title">Project &amp; History</div>
-        <div class="sidebar-actions">
-          <button class="btn" id="undoBtn" type="button" disabled>Undo (Ctrl+Z)</button>
-          <button class="btn" id="redoBtn" type="button" disabled>Redo (Ctrl+Shift+Z)</button>
-          <button class="btn" id="saveBtn" type="button">Save Project</button>
-          <button class="btn" id="loadBtn" type="button">Load Project</button>
+        <div class="sidebar-actions two-col">
+          <button class="btn" id="undoBtn" type="button" disabled>Undo</button>
+          <button class="btn" id="redoBtn" type="button" disabled>Redo</button>
+          <button class="btn" id="saveBtn" type="button">Save</button>
+          <button class="btn" id="loadBtn" type="button">Load</button>
         </div>
+        <p class="section-note shortcut-note">Shortcuts: Ctrl+Z / Ctrl+Shift+Z</p>
       </div>
 
       <div>
@@ -115,10 +122,10 @@
 
       <div>
         <div class="section-title">Actions</div>
-        <div class="sidebar-actions">
-          <button class="btn" id="copyBtn" type="button">Copy Adapted HTML</button>
+        <div class="sidebar-actions two-col">
+          <button class="btn" id="copyBtn" type="button">Copy HTML</button>
           <button class="btn" id="downloadHtmlBtn" type="button">Download .HTML</button>
-          <button class="btn" id="clearBtn" type="button">Clear Editor</button>
+          <button class="btn span-2" id="clearBtn" type="button">Clear Editor</button>
         </div>
       </div>
     </aside>
