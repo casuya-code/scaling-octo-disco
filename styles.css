@@ -203,7 +203,7 @@ body {
 
 /* Stage Box */
 .stage-box {
-  background: #080a0f;
+  background: #ffffff;
   border: 1px solid var(--border);
   border-radius: 11px;
   min-height: 430px;
