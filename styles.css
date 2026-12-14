@@ -207,14 +207,15 @@ body {
 /* Grid Layout */
 .grid {
   display: grid;
-  grid-template-columns: 1fr minmax(300px, 390px);
-  gap: 16px;
-  padding: 16px 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
   flex: 1;
+  align-items: start;
 }
 
-@media (max-width: 1020px) {
-  .grid { grid-template-columns: 1fr; }
+@media (max-width: 1100px) {
+  .grid { grid-template-columns: 1fr; padding: var(--sp-4); }
 }
 
 /* Panels */
@@ -610,10 +611,9 @@ iframe#previewFrame {
   .sidebar.open { transform:translateX(0); }
   .sidebar-scrim { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:50; }
   .sidebar-scrim.show { display:block; }
-  .topbar { padding:10px 12px; }
-  .topbar-actions { gap:6px; }
-  .grid { padding:12px; gap:12px; }
-  .stage-box { min-height:360px; }
+  .topbar-actions { gap: 6px; }
+  .grid { padding: 12px; gap: 12px; }
+  .stage-box { min-height: 360px; padding: var(--sp-4); }
 }
 
 /* ---- Account & video library ---- */
@@ -714,8 +714,55 @@ iframe#previewFrame {
   display: block;
 }
 
-/* Export summary responsive */
+/* Mobile drawer + responsive */
+.menu-toggle { display: none; }
+.sidebar-scrim { display: none; }
+.sidebar-close { display: none; }
+
 @media (max-width: 900px) {
+  .menu-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(292px, calc(100vw - 24px));
+    max-width: 100%;
+    z-index: 40;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: none;
+    display: flex;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+    box-shadow: 8px 0 32px rgba(0,0,0,0.45);
+  }
+  .sidebar-scrim {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    z-index: 30;
+  }
+  .sidebar-scrim.open { display: block; }
+  .sidebar-close {
+    display: inline-flex;
+    margin-left: auto;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .topbar { padding: var(--sp-3) var(--sp-4); }
   .export-summary { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .export-summary > div { border-bottom: 1px solid var(--border); }
   .export-summary > div:nth-child(2n) { border-right: none; }
