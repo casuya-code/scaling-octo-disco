@@ -18,14 +18,15 @@
         <div class="brand-dot"></div>
         <div>
           <h1>Multi-Ratio Video Studio</h1>
-          <span>Paste HTML • Adapt for IG, FB &amp; YT • Safe Zones • Batch</span>
+          <span>Paste HTML, adapt for IG / FB / YT, safe zones, batch export</span>
         </div>
-        <button class="sidebar-close" id="sidebarCloseBtn" type="button" aria-label="Close sidebar">✕</button>
+        <button class="sidebar-close" id="sidebarCloseBtn" type="button" aria-label="Close sidebar" title="Close menu">&times;</button>
       </div>
 
       <div>
         <div class="section-title">Preset &amp; Run</div>
-        <select id="presetSelect" class="mock-select" aria-label="Animation preset">
+        <label class="field-label" for="presetSelect">Animation preset</label>
+        <select id="presetSelect" class="mock-select">
           <option value="all8">All 8 Circle Theorems (Complete)</option>
           <option value="demo">Single Theorem Sample</option>
           <option value="blank">Blank HTML Starter</option>
@@ -42,11 +43,17 @@
           <button class="ratio-item ratio-tab" type="button" aria-pressed="false" data-ratio="1:1" data-w="1080" data-h="1080" data-platform="square" data-label="Square Feed"><span>Square Feed</span><small>1:1</small></button>
         </div>
         <div class="custom-ratio">
-          <label class="field-label" for="customW">Custom W</label>
-          <input type="number" id="customW" class="mock-input" min="16" max="4096" placeholder="1080" />
-          <label class="field-label" for="customH">Custom H</label>
-          <input type="number" id="customH" class="mock-input" min="16" max="4096" placeholder="1920" />
-          <button class="btn small" id="customRatioBtn" type="button">Add Custom Ratio</button>
+          <div class="custom-ratio-grid">
+            <div>
+              <label class="field-label" for="customW">Width (px)</label>
+              <input type="number" id="customW" class="mock-input" min="16" max="4096" placeholder="1080" />
+            </div>
+            <div>
+              <label class="field-label" for="customH">Height (px)</label>
+              <input type="number" id="customH" class="mock-input" min="16" max="4096" placeholder="1920" />
+            </div>
+          </div>
+          <button class="btn small full-width" id="customRatioBtn" type="button">Add Custom Ratio</button>
         </div>
       </div>
 
@@ -83,20 +90,24 @@
 
       <div>
         <div class="section-title">Account &amp; Local Library</div>
+        <p class="section-note">Optional. Sign in to save recorded videos locally (24h).</p>
         <div id="accountBox">
           <div id="authForms">
             <label class="field-label" for="authUser">Username</label>
-            <input type="text" id="authUser" class="mock-input" autocomplete="username" />
+            <input type="text" id="authUser" class="mock-input" autocomplete="username" placeholder="username" />
             <label class="field-label" for="authPass">Password</label>
-            <input type="password" id="authPass" class="mock-input" autocomplete="current-password" />
-            <div class="sidebar-actions">
+            <input type="password" id="authPass" class="mock-input" autocomplete="current-password" placeholder="password" />
+            <div class="sidebar-actions auth-actions">
               <button class="btn" id="signupBtn" type="button">Create account</button>
-              <button class="btn" id="loginBtn" type="button">Login</button>
+              <button class="btn primary" id="loginBtn" type="button">Login</button>
             </div>
           </div>
           <div id="authInfo" style="display:none;">
-            <div class="stat-row"><span class="stat-label">Signed in as</span><span class="stat-value" id="authName" style="font-size:13px;"></span></div>
-            <button class="btn" id="logoutBtn" type="button">Logout</button>
+            <div class="account-signed-in">
+              <span class="stat-label">Signed in as</span>
+              <span class="stat-value" id="authName"></span>
+            </div>
+            <button class="btn full-width" id="logoutBtn" type="button">Logout</button>
           </div>
           <div class="auth-note" id="authNote" role="status" aria-live="polite"></div>
         </div>
@@ -116,8 +127,11 @@
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="btn menu-toggle" id="menuToggle" type="button" aria-label="Toggle sidebar" aria-expanded="false">☰</button>
-          <span class="pill" id="activeSpec">IG Reels / YT Shorts (9:16) • 1080×1920</span>
+          <button class="btn menu-toggle" id="menuToggle" type="button" aria-label="Toggle sidebar" aria-expanded="false" title="Open menu">&#9776;</button>
+          <div class="topbar-title-wrap">
+            <span class="topbar-label">Active output</span>
+            <span class="pill" id="activeSpec">IG Reels / YT Shorts (9:16) &bull; 1080&times;1920</span>
+          </div>
         </div>
         <div class="topbar-actions">
           <label class="toggle-pill">
@@ -148,16 +162,21 @@
               <div class="safe-zone-layer" id="safeZoneLayer" aria-hidden="true"></div>
             </div>
           </div>
-          <div class="status-bar" role="status" aria-live="polite" aria-atomic="true">
-            <span id="statusMsg">Ready</span>
-            <span id="recTimer"></span>
-          </div>
-          <div class="export-summary" id="exportSummary" aria-label="Export summary">
-            <div><span class="es-label">Output</span><span class="es-val" id="esOutput">—</span></div>
-            <div><span class="es-label">Fit</span><span class="es-val" id="esFit">—</span></div>
-            <div><span class="es-label">Content</span><span class="es-val" id="esCrop">—</span></div>
-            <div><span class="es-label">Frame rate</span><span class="es-val" id="esFps">—</span></div>
-            <div><span class="es-label">Save to</span><span class="es-val" id="esSave">—</span></div>
+          <div class="stage-footer">
+            <div class="stage-footer-head">
+              <span class="stage-footer-title">Export status</span>
+              <span id="recTimer" class="rec-timer"></span>
+            </div>
+            <div class="status-bar" role="status" aria-live="polite" aria-atomic="true">
+              <span id="statusMsg">Ready</span>
+            </div>
+            <div class="export-summary" id="exportSummary" aria-label="Export summary">
+              <div><span class="es-label">Output</span><span class="es-val" id="esOutput">&mdash;</span></div>
+              <div><span class="es-label">Fit</span><span class="es-val" id="esFit">&mdash;</span></div>
+              <div><span class="es-label">Content</span><span class="es-val" id="esCrop">&mdash;</span></div>
+              <div><span class="es-label">Frame rate</span><span class="es-val" id="esFps">&mdash;</span></div>
+              <div><span class="es-label">Save to</span><span class="es-val" id="esSave">&mdash;</span></div>
+            </div>
           </div>
         </section>
 
