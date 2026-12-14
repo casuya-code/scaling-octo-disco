@@ -854,6 +854,10 @@
     $('#customRatioBtn').addEventListener('click', applyCustomRatio);
     $('#menuToggle').addEventListener('click', function () { toggleSidebar(); });
     $('#sidebarScrim').addEventListener('click', function () { toggleSidebar(false); });
+    $('#sidebarCloseBtn').addEventListener('click', function () { toggleSidebar(false); });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') toggleSidebar(false);
+    });
 
     $$('.ratio-tab').forEach(function (el) { el.addEventListener('click', function () { selectRatio(el); }); });
     $('#frameBox').addEventListener('transitionend', paintPreviewBackdrop);

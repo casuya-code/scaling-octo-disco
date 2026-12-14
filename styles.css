@@ -532,3 +532,10 @@ iframe#previewFrame {
 .video-item .video-meta { display:flex; justify-content:space-between; gap:6px; font-size:11px; color:var(--muted); flex-wrap:wrap; }
 .video-item .video-actions { display:flex; gap:6px; }
 .video-item .video-actions .btn { flex:1; padding:6px 8px; font-size:11px; }
+
+/* Sidebar close button (mobile drawer) */
+.sidebar-close { display:none; margin-left:auto; background:none; border:none; color:var(--muted); font-size:20px; line-height:1; cursor:pointer; padding:4px 8px; border-radius:6px; }
+.sidebar-close:hover { color:var(--text); background:var(--bg-subtle); }
+@media (max-width: 760px) {
+  .sidebar-close { display:inline-flex; align-items:center; justify-content:center; }
+}
