@@ -38,7 +38,7 @@ MAX_UPLOAD_BYTES = 60 * 1024 * 1024  # 60 MB
 SESSION_DAYS = 7
 STATIC_FILES = {
     "index.html", "styles.css", "app.js", "presets.js", "geometry.js",
-    "README.md", "vercel.json", "start-localhost.bat", "favicon.ico"
+    "README.md", "vercel.json", "start-localhost.bat", "favicon.ico", "favicon.svg"
 }
 
 # ---------------------------- database ----------------------------
@@ -207,6 +207,10 @@ class Handler(BaseHTTPRequestHandler):
             fp = os.path.join(BASE_DIR, name)
             if os.path.isfile(fp):
                 ctype = mimetypes.guess_type(fp)[0] or "application/octet-stream"
+                if name.endswith(".svg"):
+                    ctype = "image/svg+xml"
+                elif name.endswith(".ico"):
+                    ctype = "image/x-icon"
                 with open(fp, "rb") as f:
                     data = f.read()
                 self.send_response(200)

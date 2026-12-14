@@ -95,11 +95,14 @@ and exports match the preview.
 
 ## Security
 
-- Pasted HTML runs in a same-origin iframe because the studio must read its canvas.
-  **Only paste HTML you trust.**
+- Pasted HTML runs in a sandboxed iframe (`allow-scripts allow-same-origin`).
+  `allow-same-origin` is required so the studio can read the preview canvas/DOM for
+  layout, thumbnails, and export. The tradeoff: scripts in pasted HTML run with the
+  same origin as the studio page. **Only paste HTML/JS you trust.** This preview is
+  not an untrusted-code sandbox.
+- The iframe uses `referrerpolicy="no-referrer"`.
 - User-provided strings (title, subtitle, labels, status) are written with
   `textContent`, never `innerHTML`.
-- The iframe uses `referrerpolicy="no-referrer"`.
 
 ## Features
 
