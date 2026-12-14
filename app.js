@@ -91,6 +91,7 @@
     setStatus(warn ? prefix + ' — ' + warn + '.' : prefix);
   }
   function cropWarning(target) {
+    if (fitMode() !== 'cover') return ''; // Fit Inside never crops
     const c = G.cropPercent(target, pageSize(), fraction());
     const parts = [];
     if (c.h > 0) parts.push(c.h + '% of the height');
