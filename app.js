@@ -592,11 +592,11 @@
     $('#activeSpec').textContent = currentRatio.label + ' • ' + currentRatio.w + '×' + currentRatio.h;
     fitFrameBox(); renderSafeZones(); setRenderStatus('Switched stage to ' + currentRatio.label);
   }
-  function applyCustomRatio() {
+  function applyCustomRatio(silent) {
     const w = parseInt($('#customW').value, 10);
     const h = parseInt($('#customH').value, 10);
     if (!w || !h || w < 16 || h < 16 || w > 4096 || h > 4096) {
-      setStatus('Custom ratio needs width and height between 16 and 4096.'); return;
+      setStatus('Custom ratio needs width and height between 16 and 4096.'); return null;
     }
     const gcd = function (a, b) { return b ? gcd(b, a % b) : a; };
     const d = gcd(w, h);
@@ -612,7 +612,8 @@
     btn.addEventListener('click', function () { selectRatio(btn); });
     $('#ratioTabs').appendChild(btn);
     selectRatio(btn);
-    setStatus('Custom ratio ' + w + '×' + h + ' added and selected.');
+    if (silent !== true) setStatus('Custom ratio ' + w + '×' + h + ' added and selected.');
+    return btn;
   }
   function fitFrameBox() {
     const maxW = Math.max(240, $('#stageContainer').clientWidth - 36);
@@ -640,6 +641,13 @@
         title: $('#thumbTitle').value,
         subtitle: $('#thumbSubtitle').value,
         fit: fitMode(), duration: $('#recordSeconds').value, fps: $('#recordFps').value,
+        ratio: {
+          ratio: currentRatio.ratio,
+          w: currentRatio.w,
+          h: currentRatio.h,
+          platform: currentRatio.platform,
+          label: currentRatio.label
+        },
         preset: $('#presetSelect').value, savedAt: new Date().toISOString()
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -658,8 +666,20 @@
       if (data.duration) $('#recordSeconds').value = data.duration;
       if (data.fps) $('#recordFps').value = data.fps;
       if (data.preset) $('#presetSelect').value = data.preset;
+      if (data.ratio && data.ratio.w && data.ratio.h) {
+        let ratioBtn = $$('.ratio-tab').find(function (el) {
+          return parseInt(el.dataset.w, 10) === data.ratio.w &&
+            parseInt(el.dataset.h, 10) === data.ratio.h;
+        });
+        if (!ratioBtn && data.ratio.platform === 'custom') {
+          $('#customW').value = String(data.ratio.w);
+          $('#customH').value = String(data.ratio.h);
+          ratioBtn = applyCustomRatio(true);
+        }
+        if (ratioBtn) selectRatio(ratioBtn);
+      }
       pushHistory($('#htmlInput').value);
-      refreshCharCount(); renderPreview(); updateOverlayBadge();
+      refreshCharCount(); renderPreview(); updateOverlayBadge(); updateExportSummary();
       setStatus('Project loaded.');
     } catch (err) { setStatus('Could not load project: ' + err.message); }
   }
@@ -850,12 +870,22 @@
   function toggleSidebar(force) {
     const sb = $('#sidebar');
     if (!sb) return;
+    const wasOpen = sb.classList.contains('open');
     const open = typeof force === 'boolean' ? force : !sb.classList.contains('open');
     sb.classList.toggle('open', open);
     const scrim = $('#sidebarScrim');
-    if (scrim) scrim.classList.toggle('show', open);
+    if (scrim) {
+      scrim.classList.toggle('show', open);
+      scrim.setAttribute('aria-hidden', String(!open));
+    }
     const btn = $('#menuToggle');
     if (btn) btn.setAttribute('aria-expanded', String(open));
+    if (open && window.matchMedia('(max-width: 900px)').matches) {
+      const closeBtn = $('#sidebarCloseBtn');
+      if (closeBtn) closeBtn.focus();
+    } else if (!open && wasOpen && window.matchMedia('(max-width: 900px)').matches) {
+      if (btn) btn.focus();
+    }
   }
 
   /* ------------------------- listeners ------------------------- */
@@ -897,6 +927,18 @@
     $('#sidebarCloseBtn').addEventListener('click', function () { toggleSidebar(false); });
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') toggleSidebar(false);
+      if (ev.key !== 'Tab' || !$('#sidebar').classList.contains('open') ||
+        !window.matchMedia('(max-width: 900px)').matches) return;
+      const focusable = $$('#sidebar button:not([disabled]), #sidebar input:not([disabled]), #sidebar select:not([disabled]), #sidebar textarea:not([disabled])')
+        .filter(function (el) { return el.offsetParent !== null; });
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault(); last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault(); first.focus();
+      }
     });
 
     $$('.ratio-tab').forEach(function (el) { el.addEventListener('click', function () { selectRatio(el); }); });
@@ -922,6 +964,7 @@
     $('#fitMode').addEventListener('change', renderPreview);
     $('#safeZoneToggle').addEventListener('change', renderSafeZones);
     $('#recordFps').addEventListener('change', updateExportSummary);
+    $('#recordSeconds').addEventListener('input', updateExportSummary);
     $('#recordSeconds').addEventListener('change', updateExportSummary);
     $('#thumbTitle').addEventListener('input', updateExportSummary);
     $('#thumbSubtitle').addEventListener('input', updateExportSummary);

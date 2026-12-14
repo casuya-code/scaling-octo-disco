@@ -746,6 +746,7 @@ iframe#previewFrame {
     z-index: 30;
   }
   .sidebar-scrim.open { display: block; }
+  .sidebar-scrim.show { display: block; }
   .sidebar-close {
     display: inline-flex;
     margin-left: auto;
