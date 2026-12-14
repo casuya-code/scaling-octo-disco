@@ -100,7 +100,9 @@
       el.textContent = text;
       el.className = 'es-val' + (cls ? ' ' + cls : '');
     };
-    put('esOutput', currentRatio.w + '×' + currentRatio.h + ' WebM');
+    const canMp4 = typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function' &&
+      ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=h264', 'video/mp4'].some(function (m) { return MediaRecorder.isTypeSupported(m); });
+    put('esOutput', currentRatio.w + 'x' + currentRatio.h + ' ' + (canMp4 ? 'MP4' : 'WebM'));
     const fit = fitMode();
     put('esFit', fit === 'cover' ? 'Fill Frame' : 'Fit Inside', fit === 'cover' ? 'warn-text' : 'good-text');
 
