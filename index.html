@@ -76,6 +76,8 @@
         <input type="text" id="thumbTitle" class="mock-input" placeholder="e.g. 8 Circle Theorems" />
         <label class="field-label" for="thumbSubtitle">Subtitle</label>
         <input type="text" id="thumbSubtitle" class="mock-input" placeholder="e.g. Complete Exam Revision" />
+        <label class="field-label" for="watermarkText">Watermark</label>
+        <input type="text" id="watermarkText" class="mock-input" placeholder="e.g. @Chusi Creator Studio" value="@Chusi Creator Studio" />
         <label class="field-label" for="fitMode">Fit Mode</label>
         <select id="fitMode" class="mock-select">
           <option value="contain">Fit Inside (Shows Everything)</option>
@@ -181,6 +183,7 @@
                 <span class="banner-title" id="overlayTitle"></span>
                 <span class="banner-sub" id="overlaySub"></span>
               </div>
+              <div class="watermark-overlay" id="watermarkOverlay" aria-hidden="true"></div>
               <div class="safe-zone-layer" id="safeZoneLayer" aria-hidden="true"></div>
             </div>
           </div>

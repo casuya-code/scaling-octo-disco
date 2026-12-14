@@ -67,6 +67,9 @@
   function bannerInput() {
     return { title: ($('#thumbTitle').value || '').trim(), sub: ($('#thumbSubtitle').value || '').trim() };
   }
+  function watermarkInput() {
+    return ($('#watermarkText').value || '').trim();
+  }
   function fraction() {
     const b = bannerInput();
     return G.bannerFraction(b.title, b.sub);
@@ -78,7 +81,7 @@
   function snapshotKey(area) {
     // Content-based key: dimensions + fingerprint of pasted HTML/banner/fit.
     const content = ($('#htmlInput').value || '') + '|' + $('#thumbTitle').value + '|' +
-      $('#thumbSubtitle').value + '|' + fitMode();
+      $('#thumbSubtitle').value + '|' + watermarkInput() + '|' + fitMode();
     return area.w + 'x' + area.h + ':' + G.fingerprint(content);
   }
 
@@ -214,6 +217,33 @@
     ctx.restore();
   }
 
+  function drawWatermark(ctx, target) {
+    const text = watermarkInput();
+    if (!text) return;
+    const padX = Math.round(target.w * 0.018);
+    const padY = Math.round(target.h * 0.012);
+    const fontSize = Math.max(14, Math.round(target.w * 0.022));
+    ctx.save();
+    ctx.font = '700 ' + fontSize + 'px sans-serif';
+    ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'right';
+    const maxW = Math.round(target.w * 0.7);
+    let label = text;
+    while (ctx.measureText(label).width > maxW && label.length > 4) {
+      label = label.slice(0, -2) + '…';
+    }
+    const metricsW = Math.min(maxW, ctx.measureText(label).width);
+    const boxW = metricsW + padX * 2;
+    const boxH = fontSize + padY * 2;
+    const x = target.w - Math.round(target.w * 0.02);
+    const y = target.h - Math.round(target.h * 0.018);
+    ctx.fillStyle = 'rgba(15,23,42,0.35)';
+    ctx.fillRect(x - boxW, y - boxH, boxW, boxH);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillText(label, x - padX, y - padY + 1);
+    ctx.restore();
+  }
+
   function drawPlaceholder(ctx, area) {
     const boxH = Math.round(area.h * 0.14);
     const pad = Math.round(area.w * 0.06);
@@ -246,6 +276,7 @@
       drawPlaceholder(ctx, area);
     }
     drawBanner(ctx, target);
+    drawWatermark(ctx, target);
   }
 
   function drawFrameToExportCanvas(canvas, target) {
@@ -501,6 +532,14 @@
     $('#previewFrame').style.top = bannerH + 'px';
     $('#previewFrame').style.height = Math.max(1, h - bannerH) + 'px';
   }
+  function updateWatermarkOverlay() {
+    const el = $('#watermarkOverlay');
+    if (!el) return;
+    const text = watermarkInput();
+    if (!text) { el.style.display = 'none'; el.textContent = ''; return; }
+    el.style.display = 'block';
+    el.textContent = text;
+  }
   function updateOverlayBadge() {
     const b = bannerInput();
     const h = Math.round(parseFloat($('#frameBox').style.height) || $('#frameBox').clientHeight || 440);
@@ -523,6 +562,7 @@
     }
     layoutPreviewFrame();
     paintPreviewBackdrop();
+    updateWatermarkOverlay();
   }
   function paintPreviewBackdrop() {
     const box = $('#frameBox'), canvas = $('#frameBackdrop');
@@ -668,6 +708,7 @@
         html: $('#htmlInput').value,
         title: $('#thumbTitle').value,
         subtitle: $('#thumbSubtitle').value,
+        watermark: $('#watermarkText').value,
         fit: fitMode(), duration: $('#recordSeconds').value, fps: $('#recordFps').value,
         ratio: {
           ratio: currentRatio.ratio,
@@ -690,6 +731,7 @@
       if (typeof data.html === 'string') $('#htmlInput').value = data.html;
       if (typeof data.title === 'string') $('#thumbTitle').value = data.title;
       if (typeof data.subtitle === 'string') $('#thumbSubtitle').value = data.subtitle;
+      if (typeof data.watermark === 'string') $('#watermarkText').value = data.watermark;
       if (data.fit === 'cover' || data.fit === 'contain') $('#fitMode').value = data.fit;
       if (data.duration) $('#recordSeconds').value = data.duration;
       if (data.fps) $('#recordFps').value = data.fps;
@@ -989,6 +1031,7 @@
     });
     $('#thumbTitle').addEventListener('input', updateOverlayBadge);
     $('#thumbSubtitle').addEventListener('input', updateOverlayBadge);
+    $('#watermarkText').addEventListener('input', updateWatermarkOverlay);
     $('#fitMode').addEventListener('change', renderPreview);
     $('#safeZoneToggle').addEventListener('change', renderSafeZones);
     $('#recordFps').addEventListener('change', updateExportSummary);
