@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Ratio Video & Thumbnail Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <h1>Multi-Ratio Video Studio</h1>
+          <span>Paste HTML • Adapt for IG, FB & YT • Safe Zones • Batch</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Preset & Run</div>
+        <select id="presetSelect" class="mock-select">
+          <option value="all8">All 8 Circle Theorems (Complete)</option>
+          <option value="demo">Single Theorem Sample</option>
+          <option value="blank">Blank HTML Starter</option>
+        </select>
+        <button class="btn primary" id="runBtn">Run / Refresh Preview</button>
+      </div>
+
+      <div>
+        <div class="section-title">Platform Ratios</div>
+        <button class="ratio-item ratio-tab active" data-ratio="9:16" data-w="1080" data-h="1920" data-platform="reels" data-label="IG Reels / YT Shorts"><span>IG / YT Shorts</span><small>9:16</small></button>
+        <button class="ratio-item ratio-tab" data-ratio="4:5" data-w="1080" data-h="1350" data-platform="portrait" data-label="IG & FB Portrait"><span>IG / FB Portrait</span><small>4:5</small></button>
+        <button class="ratio-item ratio-tab" data-ratio="16:9" data-w="1920" data-h="1080" data-platform="landscape" data-label="YT / FB Landscape"><span>YT / FB Landscape</span><small>16:9</small></button>
+        <button class="ratio-item ratio-tab" data-ratio="1:1" data-w="1080" data-h="1080" data-platform="square" data-label="Square Feed"><span>Square Feed</span><small>1:1</small></button>
+      </div>
+
+      <div>
+        <div class="section-title">Thumbnail & Video</div>
+        <label class="field-label" for="thumbTitle">Title</label>
+        <input type="text" id="thumbTitle" class="mock-input" placeholder="e.g. 8 Circle Theorems" />
+        <label class="field-label" for="thumbSubtitle">Subtitle</label>
+        <input type="text" id="thumbSubtitle" class="mock-input" placeholder="e.g. Complete Exam Revision" />
+        <label class="field-label" for="fitMode">Fit Mode</label>
+        <select id="fitMode" class="mock-select">
+          <option value="contain">Fit Inside (Shows Everything)</option>
+          <option value="cover">Fill Frame (Crops to Fill)</option>
+        </select>
+        <label class="field-label" for="recordSeconds">Duration (sec)</label>
+        <input type="number" id="recordSeconds" class="mock-input" min="2" max="180" value="18" />
+      </div>
+
+      <div>
+        <div class="section-title">Actions</div>
+        <div class="sidebar-actions">
+          <button class="btn" id="copyBtn">Copy Adapted HTML</button>
+          <button class="btn" id="downloadHtmlBtn">Download .HTML</button>
+          <button class="btn" id="clearBtn">Clear</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <!-- Topbar -->
+      <header class="topbar">
+        <span class="pill" id="activeSpec">IG Reels / YT Shorts (9:16) • 1080×1920</span>
+        <div class="topbar-actions">
+          <label class="toggle-pill">
+            <input type="checkbox" id="safeZoneToggle" checked />
+            <span>Safe Zones</span>
+          </label>
+          <button class="btn green" id="thumbBtn">Capture Thumb (.PNG)</button>
+          <button class="btn green" id="batchThumbBtn">All 4 Thumbs</button>
+          <button class="btn amber" id="recBtn">Record Video (.WEBM)</button>
+        </div>
+      </header>
+
+      <!-- Grid Layout -->
+      <main class="grid">
+        <!-- Live Ratio Stage Panel -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Live Ratio Stage</h2>
+            <span class="pill subtle" id="charCount">0 chars</span>
+          </div>
+          <div class="stage-box" id="stageContainer">
+            <div class="frame-box" id="frameBox">
+              <canvas class="frame-backdrop" id="frameBackdrop"></canvas>
+              <iframe id="previewFrame" sandbox="allow-scripts allow-same-origin"></iframe>
+              <div class="thumb-banner" id="overlayBadge" style="display:none;">
+                <span class="banner-title" id="overlayTitle"></span>
+                <span class="banner-sub" id="overlaySub"></span>
+              </div>
+              <div class="safe-zone-layer" id="safeZoneLayer"></div>
+            </div>
+          </div>
+          <div class="status-bar">
+            <span id="statusMsg">Ready</span>
+            <span id="recTimer"></span>
+          </div>
+        </section>
+
+        <!-- Right Stack: HTML Animation + Thumbnails -->
+        <div class="right-stack">
+          <!-- HTML Animation Panel -->
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Paste HTML Animation</h2>
+            </div>
+            <textarea id="htmlInput" class="code-box code-input" spellcheck="false" placeholder="Paste your full <!DOCTYPE html>... animation code here"></textarea>
+          </section>
+
+          <!-- Captured Thumbnails Panel -->
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Captured Thumbnails</h2>
+              <div class="panel-head-actions">
+                <span class="pill subtle" id="thumbCount">0 saved</span>
+                <button class="btn small" id="clearThumbsBtn">Clear</button>
+              </div>
+            </div>
+            <div class="thumb-grid thumb-strip" id="thumbStrip"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
