@@ -24,6 +24,18 @@
         <button class="sidebar-close" id="sidebarCloseBtn" type="button" aria-label="Close sidebar" title="Close menu">&times;</button>
       </div>
 
+      <div class="paste-guide" aria-labelledby="pasteGuideTitle">
+        <div class="section-title" id="pasteGuideTitle">Before you paste HTML</div>
+        <ol class="guide-list">
+          <li><strong>Use a full HTML page</strong> with a visible <code>&lt;canvas&gt;</code> animation for video export.</li>
+          <li><strong>Make it play on load</strong> and keep drawing frames while it runs; no click should be required to start.</li>
+          <li><strong>Use a high-resolution canvas</strong> (for example, 1080&times;1920 for vertical) to keep exports sharp.</li>
+          <li><strong>Keep key content centered</strong> with extra edge space. Preview each ratio and turn on Safe Zones before recording.</li>
+          <li><strong>Use local or same-origin assets.</strong> Cross-origin images can block thumbnail and video export.</li>
+        </ol>
+        <p class="guide-warning">Only paste HTML/JavaScript you trust. Its scripts run in the preview frame.</p>
+      </div>
+
       <div>
         <div class="section-title">Preset &amp; Run</div>
         <label class="field-label" for="presetSelect">Animation preset</label>

@@ -81,6 +81,37 @@ body {
 }
 .sidebar > div:not(.brand):first-of-type { border-top: none; padding-top: 0; }
 
+.paste-guide {
+  padding: 12px !important;
+  background: var(--panel);
+  border: 1px solid var(--border) !important;
+  border-radius: 10px;
+}
+.paste-guide .section-title { margin-bottom: var(--sp-2); }
+.guide-list {
+  margin: 0;
+  padding-left: 18px;
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.guide-list li { padding-left: 2px; margin-bottom: 7px; }
+.guide-list li:last-child { margin-bottom: 0; }
+.guide-list strong { color: var(--text); }
+.guide-list code {
+  color: #93c5fd;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+.guide-warning {
+  margin: var(--sp-3) 0 0;
+  padding: 8px;
+  border-radius: 7px;
+  background: rgba(217, 119, 6, 0.12);
+  color: #fcd34d;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
 /* Section Titles */
 .section-title {
   font-size: 11px;
