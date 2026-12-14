@@ -81,6 +81,27 @@
       </div>
 
       <div>
+        <div class="section-title">Account &amp; Local Library</div>
+        <div id="accountBox">
+          <div id="authForms">
+            <label class="field-label" for="authUser">Username</label>
+            <input type="text" id="authUser" class="mock-input" autocomplete="username" />
+            <label class="field-label" for="authPass">Password</label>
+            <input type="password" id="authPass" class="mock-input" autocomplete="current-password" />
+            <div class="sidebar-actions">
+              <button class="btn" id="signupBtn" type="button">Create account</button>
+              <button class="btn" id="loginBtn" type="button">Login</button>
+            </div>
+          </div>
+          <div id="authInfo" style="display:none;">
+            <div class="stat-row"><span class="stat-label">Signed in as</span><span class="stat-value" id="authName" style="font-size:13px;"></span></div>
+            <button class="btn" id="logoutBtn" type="button">Logout</button>
+          </div>
+          <div class="auth-note" id="authNote" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div>
         <div class="section-title">Actions</div>
         <div class="sidebar-actions">
           <button class="btn" id="copyBtn" type="button">Copy Adapted HTML</button>
@@ -148,6 +169,18 @@
               </div>
             </div>
             <div class="thumb-grid thumb-strip" id="thumbStrip"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>My Video Library</h2>
+              <div class="panel-head-actions">
+                <span class="pill subtle" id="ttlPill">expires in 24h</span>
+                <button class="btn small" id="refreshVideosBtn" type="button">Refresh</button>
+              </div>
+            </div>
+            <p class="note tiny" id="libraryNote">Log in to save recorded videos to this local database. They expire automatically.</p>
+            <div class="video-list" id="videoList"></div>
           </section>
         </div>
       </main>

@@ -1,0 +1,4 @@
+studio.db
+studio.db-*
+__pycache__/
+*.pyc

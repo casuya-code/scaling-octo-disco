@@ -518,3 +518,17 @@ iframe#previewFrame {
   .grid { padding:12px; gap:12px; }
   .stage-box { min-height:360px; }
 }
+
+/* ---- Account & video library ---- */
+.auth-note { font-size:11px; color:var(--muted); margin-top:8px; min-height:14px; line-height:1.4; }
+.auth-note.error { color:#fca5a5; }
+.auth-note.success { color:#6ee7b7; }
+.video-list { display:flex; flex-direction:column; gap:10px; margin-top:4px; }
+.video-item {
+  background:#0b0e14; border:1px solid var(--border); border-radius:9px;
+  padding:8px; display:flex; flex-direction:column; gap:6px;
+}
+.video-item video { width:100%; max-height:180px; background:#000; border-radius:6px; }
+.video-item .video-meta { display:flex; justify-content:space-between; gap:6px; font-size:11px; color:var(--muted); flex-wrap:wrap; }
+.video-item .video-actions { display:flex; gap:6px; }
+.video-item .video-actions .btn { flex:1; padding:6px 8px; font-size:11px; }

@@ -365,13 +365,26 @@
       recorderRef = null; resetRecordingUI();
       if (recordCancelled) { setStatus('Recording cancelled.'); return; }
       const blob = new Blob(chunks, { type: 'video/webm' });
-      const url = URL.createObjectURL(blob);
-      downloadBlob(url, 'video-' + target.ratio.replace(':', 'x') + '-' + secs + 's.webm');
-      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      const name = 'video-' + target.ratio.replace(':', 'x') + '-' + secs + 's.webm';
       const crop = cropWarning(target);
       const ui = bannerOverlapsSafeZone(target) ? ' the title banner sits over the platform UI band.' : '';
       const notes = [crop ? crop + '.' : '', ui.trim()].filter(Boolean).join(' Note: ');
-      setStatus('Exported ' + target.label + ' video (' + secs + 's .webm).' + (notes ? ' Note: ' + notes : ''));
+      if (currentUser) {
+        // Logged in: save to the local database library and keep a local download too.
+        setStatus('Saving ' + name + ' to your local library…');
+        uploadVideo(blob, name).then(function (ok) {
+          const extra = ok ? ' Saved to your local library (expires in ' + ttlHours + 'h).' : '';
+          setStatus('Exported ' + target.label + ' video (' + secs + 's .webm).' + (notes ? ' Note: ' + notes : '') + extra);
+          const url = URL.createObjectURL(blob);
+          downloadBlob(url, name);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        });
+      } else {
+        const url = URL.createObjectURL(blob);
+        downloadBlob(url, name);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        setStatus('Exported ' + target.label + ' video (' + secs + 's .webm).' + (notes ? ' Note: ' + notes : '') + ' Log in to save it to the local library.');
+      }
     };
     const startMs = performance.now(), totalMs = secs * 1000;
     try { drawFrameToExportCanvas(canvas, target); recorder.start(); }
@@ -632,6 +645,154 @@
     setStatus('Downloaded adapted-' + currentRatio.ratio.replace(':', 'x') + '.html');
   }
 
+  /* --------------------- account & library ---------------------- */
+  let currentUser = null;
+  let ttlHours = 24;
+
+  async function api(path, options) {
+    const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, options || {}));
+    let data = {};
+    try { data = await res.json(); } catch (err) { data = {}; }
+    if (!res.ok) throw new Error(data.error || ('Request failed (' + res.status + ')'));
+    return data;
+  }
+  function authNote(msg, kind) {
+    const el = $('#authNote');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = 'auth-note' + (kind ? ' ' + kind : '');
+  }
+  function showAccount() {
+    const forms = $('#authForms'), info = $('#authInfo');
+    if (!forms || !info) return;
+    if (currentUser) {
+      forms.style.display = 'none';
+      info.style.display = 'block';
+      $('#authName').textContent = currentUser.username;
+      $('#libraryNote').textContent = 'Videos saved to the local database expire in ' + ttlHours + ' hours.';
+      loadVideos();
+    } else {
+      forms.style.display = 'block';
+      info.style.display = 'none';
+      $('#libraryNote').textContent = 'Log in to save recorded videos to this local database.';
+      renderVideos([]);
+    }
+  }
+  async function checkAuth() {
+    try {
+      const data = await api('/api/me');
+      currentUser = data.user;
+      ttlHours = data.ttlHours || 24;
+      const pill = $('#ttlPill');
+      if (pill) pill.textContent = 'expires in ' + ttlHours + 'h';
+    } catch (err) {
+      currentUser = null;
+      authNote('Accounts need the local server (python server.py 900).', 'error');
+    }
+    showAccount();
+  }
+  async function doAuth(kind) {
+    const username = $('#authUser').value.trim();
+    const password = $('#authPass').value;
+    if (!username || !password) { authNote('Enter a username and password.', 'error'); return; }
+    try {
+      const data = await api('/api/' + kind, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username, password: password })
+      });
+      currentUser = data.user;
+      $('#authPass').value = '';
+      authNote(kind === 'signup' ? 'Account created.' : 'Logged in.', 'success');
+      showAccount();
+      setStatus('Signed in as ' + currentUser.username);
+    } catch (err) {
+      authNote(err.message, 'error');
+    }
+  }
+  async function doLogout() {
+    try { await api('/api/logout', { method: 'POST' }); } catch (err) { /* ignore */ }
+    currentUser = null;
+    authNote('Logged out.', 'success');
+    showAccount();
+    setStatus('Signed out.');
+  }
+  async function loadVideos() {
+    if (!currentUser) return;
+    try {
+      const data = await api('/api/videos');
+      renderVideos(data.videos || []);
+    } catch (err) {
+      authNote(err.message, 'error');
+    }
+  }
+  function fmtSize(bytes) {
+    if (bytes > 1024 * 1024) return (bytes / 1048576).toFixed(1) + ' MB';
+    return Math.round(bytes / 1024) + ' KB';
+  }
+  function renderVideos(videos) {
+    const list = $('#videoList');
+    if (!list) return;
+    list.textContent = '';
+    if (!videos.length) {
+      const p = document.createElement('p');
+      p.className = 'note tiny';
+      p.textContent = currentUser ? 'No saved videos yet. Record one to see it here.' : 'Log in to see your saved videos.';
+      list.appendChild(p);
+      return;
+    }
+    videos.forEach(function (v) {
+      const item = document.createElement('div');
+      item.className = 'video-item';
+      const video = document.createElement('video');
+      video.controls = true;
+      video.preload = 'metadata';
+      video.src = '/api/video/' + v.id;
+      const meta = document.createElement('div');
+      meta.className = 'video-meta';
+      const name = document.createElement('span');
+      name.textContent = v.name + ' • ' + fmtSize(v.size);
+      const exp = document.createElement('span');
+      exp.textContent = 'expires ' + String(v.expires_at).replace('T', ' ').slice(0, 16);
+      meta.appendChild(name); meta.appendChild(exp);
+      const actions = document.createElement('div');
+      actions.className = 'video-actions';
+      const dl = document.createElement('button');
+      dl.type = 'button'; dl.className = 'btn small'; dl.textContent = 'Download';
+      dl.addEventListener('click', function () {
+        const a = document.createElement('a'); a.href = '/api/video/' + v.id; a.download = v.name; a.click();
+      });
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'btn small'; del.textContent = 'Delete';
+      del.addEventListener('click', async function () {
+        try { await api('/api/video/' + v.id, { method: 'DELETE' }); loadVideos(); }
+        catch (err) { setStatus(err.message); }
+      });
+      actions.appendChild(dl); actions.appendChild(del);
+      item.appendChild(video); item.appendChild(meta); item.appendChild(actions);
+      list.appendChild(item);
+    });
+  }
+  async function uploadVideo(blob, name) {
+    if (!currentUser) return false;
+    return new Promise(function (resolve) {
+      const reader = new FileReader();
+      reader.onload = async function () {
+        try {
+          await api('/api/videos', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: name, dataUrl: reader.result })
+          });
+          loadVideos();
+          resolve(true);
+        } catch (err) { setStatus('Upload failed: ' + err.message); resolve(false); }
+      };
+      reader.onerror = function () { resolve(false); };
+      reader.readAsDataURL(blob);
+    });
+  }
+
   /* ------------------------ mobile sidebar ---------------------- */
   function toggleSidebar(force) {
     const sb = $('#sidebar');
@@ -656,6 +817,14 @@
     $('#recBtn').addEventListener('click', recordStageVideo);
     $('#recCancelBtn').addEventListener('click', cancelRecording);
     $('#clearThumbsBtn').addEventListener('click', function () { savedThumbs = []; renderThumbnails(); setStatus('Cleared saved thumbnails.'); });
+
+    $('#signupBtn').addEventListener('click', function () { doAuth('signup'); });
+    $('#loginBtn').addEventListener('click', function () { doAuth('login'); });
+    $('#logoutBtn').addEventListener('click', doLogout);
+    $('#refreshVideosBtn').addEventListener('click', loadVideos);
+    $('#authPass').addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') doAuth('login');
+    });
 
     $('#undoBtn').addEventListener('click', undo);
     $('#redoBtn').addEventListener('click', redo);
@@ -705,6 +874,7 @@
     loadPreset();
     renderThumbnails();
     updateOverlayBadge();
+    checkAuth();
     setStatus('Ready — ' + currentRatio.label);
   }
   init();
