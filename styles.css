@@ -539,3 +539,20 @@ iframe#previewFrame {
 @media (max-width: 760px) {
   .sidebar-close { display:inline-flex; align-items:center; justify-content:center; }
 }
+
+/* ---- Export summary (live readout) ---- */
+.export-summary {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(110px,1fr));
+  gap:6px 10px;
+  padding:10px 12px;
+  background:#0b0e14;
+  border:1px solid var(--border);
+  border-radius:9px;
+  font-size:11px;
+}
+.export-summary > div { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.es-label { color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; font-size:9px; font-weight:700; }
+.es-val { color:var(--text); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.es-val.good-text { color:#6ee7b7; }
+.es-val.warn-text { color:#fca5a5; }

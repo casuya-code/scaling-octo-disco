@@ -89,7 +89,43 @@
   function setRenderStatus(prefix) {
     const warn = cropWarning(currentRatio);
     setStatus(warn ? prefix + ' — ' + warn + '.' : prefix);
+    updateExportSummary();
   }
+
+  /** Live, at-a-glance readout of exactly what a video export will produce. */
+  function updateExportSummary() {
+    const put = function (id, text, cls) {
+      const el = $('#' + id);
+      if (!el) { return; }
+      el.textContent = text;
+      el.className = 'es-val' + (cls ? ' ' + cls : '');
+    };
+    put('esOutput', currentRatio.w + '×' + currentRatio.h + ' WebM');
+    const fit = fitMode();
+    put('esFit', fit === 'cover' ? 'Fill Frame' : 'Fit Inside', fit === 'cover' ? 'warn-text' : 'good-text');
+
+    const inner = pageSize();
+    if (!inner) {
+      put('esCrop', 'no canvas — PNG still only', 'warn-text');
+    } else if (fit === 'cover') {
+      const c = G.cropPercent(currentRatio, inner, fraction());
+      const parts = [];
+      if (c.h > 0) parts.push(c.h + '% height');
+      if (c.w > 0) parts.push(c.w + '% width');
+      put('esCrop', parts.length ? 'crops ' + parts.join(' + ') : 'no crop', parts.length ? 'warn-text' : 'good-text');
+    } else {
+      put('esCrop', 'full — nothing cut', 'good-text');
+    }
+
+    const fps = Math.max(1, Math.min(30, parseInt($('#recordFps').value, 10) || 30));
+    put('esFps', fps + ' fps');
+
+    const secs = Math.max(2, Math.min(60, parseInt($('#recordSeconds').value, 10) || 18));
+    put('esSave', currentUser
+      ? 'local library · ' + secs + 's · ' + ttlHours + 'h expiry'
+      : 'download only · ' + secs + 's');
+  }
+
   function cropWarning(target) {
     if (fitMode() !== 'cover') return ''; // Fit Inside never crops
     const c = G.cropPercent(target, pageSize(), fraction());
@@ -704,6 +740,7 @@
       if (lib) lib.textContent = 'Unavailable in static mode — run the local server to save videos.';
     }
     showAccount();
+    updateExportSummary();
   }
   async function doAuth(kind) {
     const username = $('#authUser').value.trim();
@@ -719,6 +756,7 @@
       $('#authPass').value = '';
       authNote(kind === 'signup' ? 'Account created.' : 'Logged in.', 'success');
       showAccount();
+      updateExportSummary();
       setStatus('Signed in as ' + currentUser.username);
     } catch (err) {
       authNote(err.message, 'error');
@@ -729,6 +767,7 @@
     currentUser = null;
     authNote('Logged out.', 'success');
     showAccount();
+    updateExportSummary();
     setStatus('Signed out.');
   }
   async function loadVideos() {
@@ -882,6 +921,10 @@
     $('#thumbSubtitle').addEventListener('input', updateOverlayBadge);
     $('#fitMode').addEventListener('change', renderPreview);
     $('#safeZoneToggle').addEventListener('change', renderSafeZones);
+    $('#recordFps').addEventListener('change', updateExportSummary);
+    $('#recordSeconds').addEventListener('change', updateExportSummary);
+    $('#thumbTitle').addEventListener('input', updateExportSummary);
+    $('#thumbSubtitle').addEventListener('input', updateExportSummary);
     $('#recordSeconds').addEventListener('change', function () {
       const v = parseInt($('#recordSeconds').value, 10);
       if (v > MAX_RECORD_SECONDS) {
@@ -900,6 +943,7 @@
     loadPreset();
     renderThumbnails();
     updateOverlayBadge();
+    updateExportSummary();
     checkAuth();
     setStatus('Ready — ' + currentRatio.label);
   }
