@@ -648,6 +648,7 @@
   /* --------------------- account & library ---------------------- */
   let currentUser = null;
   let ttlHours = 24;
+  let backendAvailable = false;
 
   async function api(path, options) {
     const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, options || {}));
@@ -680,14 +681,26 @@
   }
   async function checkAuth() {
     try {
-      const data = await api('/api/me');
-      currentUser = data.user;
-      ttlHours = data.ttlHours || 24;
+      const data = await api('/api/health');
+      backendAvailable = !!data.ok;
+      if (!backendAvailable) throw new Error('Backend unavailable');
+      const me = await api('/api/me');
+      currentUser = me.user;
+      ttlHours = me.ttlHours || 24;
       const pill = $('#ttlPill');
       if (pill) pill.textContent = 'expires in ' + ttlHours + 'h';
     } catch (err) {
+      backendAvailable = false;
       currentUser = null;
-      authNote('Accounts need the local server (python server.py 900).', 'error');
+      // Static mode (file:// or a static host): disable account/library UI.
+      authNote('Accounts & video library require the local server (python server.py 900).', 'error');
+      const acct = $('#accountBox');
+      if (acct) acct.style.opacity = '0.5';
+      ['signupBtn', 'loginBtn', 'logoutBtn', 'refreshVideosBtn', 'clearVideosBtn'].forEach(function (id) {
+        const el = $('#' + id); if (el) el.disabled = true;
+      });
+      const lib = $('#libraryNote');
+      if (lib) lib.textContent = 'Unavailable in static mode — run the local server to save videos.';
     }
     showAccount();
   }
@@ -822,6 +835,14 @@
     $('#loginBtn').addEventListener('click', function () { doAuth('login'); });
     $('#logoutBtn').addEventListener('click', doLogout);
     $('#refreshVideosBtn').addEventListener('click', loadVideos);
+    $('#clearVideosBtn').addEventListener('click', async function () {
+      if (!currentUser) { setStatus('Log in first.'); return; }
+      try {
+        await api('/api/videos', { method: 'DELETE' });
+        loadVideos();
+        setStatus('Local library cleared.');
+      } catch (err) { setStatus(err.message); }
+    });
     $('#authPass').addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter') doAuth('login');
     });

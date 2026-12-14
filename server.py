@@ -166,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
         cleanup_expired()
         parsed = urlparse(self.path)
         path = parsed.path
+        if path == "/api/health":
+            return json_response(self, 200, {"ok": True, "ttlHours": VIDEO_TTL_HOURS})
         if path == "/api/me":
             user = current_user(self)
             return json_response(self, 200, {"user": user, "ttlHours": VIDEO_TTL_HOURS})
@@ -284,6 +286,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         cleanup_expired()
         parsed = urlparse(self.path)
+        if parsed.path == "/api/videos":
+            user = current_user(self)
+            if not user:
+                return json_response(self, 401, {"error": "Not logged in"})
+            with db() as conn:
+                conn.execute("DELETE FROM videos WHERE user_id=?", (user["id"],))
+            return json_response(self, 200, {"ok": True})
         if parsed.path.startswith("/api/video/"):
             user = current_user(self)
             if not user:
