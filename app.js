@@ -117,7 +117,7 @@
       put('esCrop', 'full — nothing cut', 'good-text');
     }
 
-    const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 30));
+    const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 60));
     put('esFps', fps + ' fps');
 
     const secs = Math.max(2, Math.min(60, parseInt($('#recordSeconds').value, 10) || 18));
@@ -370,7 +370,7 @@
       $('#recordSeconds').value = String(secs);
     }
     secs = Math.max(2, secs);
-    const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 30));
+    const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 60));
     const canvas = document.createElement('canvas');
     canvas.width = target.w; canvas.height = target.h;
     if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {

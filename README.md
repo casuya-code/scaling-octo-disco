@@ -87,9 +87,11 @@ and exports match the preview.
 - **Canvas pages** export pixel-for-pixel from the live canvas, including animation.
 - **DOM/SVG-only pages** export a still PNG via an SVG `<foreignObject>` snapshot,
   cached by a fingerprint of the pasted content (so edits invalidate it).
-- **Video export requires a `<canvas>`** and WebM/MediaRecorder support. Duration is
-  capped at 60 seconds and FPS is selectable to limit CPU/memory use. Recording can
-  be cancelled.
+- **Video export requires a `<canvas>`** and WebM/MediaRecorder support. The studio
+  records its stage canvas directly (not the surrounding page) at 60 FPS by default,
+  with a high video bitrate. Choose a duration that matches the animation's loop
+  length (up to 60 seconds); the studio cannot change callout timing in pasted HTML.
+  Recording can be cancelled.
 - **Banner** reserves its own band (8.5% title-only, 12.5% with subtitle) so it never
   covers the artwork.
 
