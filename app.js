@@ -388,15 +388,28 @@
     }
     let recorder = null;
     const chunks = [];
+    let chosenMime = 'video/webm';
     try {
       const stream = canvas.captureStream(fps);
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+      const candidates = [
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
+        'video/mp4;codecs=h264',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm'
+      ];
+      const canCheck = typeof MediaRecorder.isTypeSupported === 'function';
+      chosenMime = (canCheck && candidates.find(function (m) { return MediaRecorder.isTypeSupported(m); })) || 'video/webm';
       const bps = Math.round(Math.min(16000000, Math.max(5000000, target.w * target.h * 0.006 * (fps / 30))));
-      try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bps }); }
+      try { recorder = new MediaRecorder(stream, { mimeType: chosenMime, videoBitsPerSecond: bps }); }
       catch (err) {
-        try { recorder = new MediaRecorder(stream, { mimeType: mime }); }
-        catch (err2) { recorder = new MediaRecorder(stream); }
+        try { recorder = new MediaRecorder(stream, { mimeType: chosenMime }); }
+        catch (err2) { recorder = new MediaRecorder(stream); chosenMime = recorder.mimeType || chosenMime; }
       }
+      if (recorder.mimeType) chosenMime = recorder.mimeType;
     } catch (err) {
       resetRecordingUI(); setStatus('Could not start recording: ' + err.message); return;
     }
@@ -405,8 +418,10 @@
     recorder.onstop = function () {
       recorderRef = null; resetRecordingUI();
       if (recordCancelled) { setStatus('Recording cancelled.'); return; }
-      const blob = new Blob(chunks, { type: 'video/webm' });
-      const name = 'video-' + target.ratio.replace(':', 'x') + '-' + secs + 's.webm';
+      const ext = chosenMime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
+      const blob = new Blob(chunks, { type: chosenMime || 'video/webm' });
+      const name = 'video-' + target.ratio.replace(':', 'x') + '-' + secs + 's.' + ext;
+      const fmt = ext.toUpperCase();
       const crop = cropWarning(target);
       const ui = bannerOverlapsSafeZone(target) ? ' the title banner sits over the platform UI band.' : '';
       const notes = [crop ? crop + '.' : '', ui.trim()].filter(Boolean).join(' Note: ');
@@ -415,7 +430,7 @@
         setStatus('Saving ' + name + ' to your local library…');
         uploadVideo(blob, name).then(function (ok) {
           const extra = ok ? ' Saved to your local library (expires in ' + ttlHours + 'h).' : '';
-          setStatus('Exported ' + target.label + ' video (' + secs + 's .webm).' + (notes ? ' Note: ' + notes : '') + extra);
+          setStatus('Exported ' + target.label + ' video (' + secs + 's ' + fmt + ').' + (notes ? ' Note: ' + notes : '') + extra);
           const url = URL.createObjectURL(blob);
           downloadBlob(url, name);
           setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
@@ -424,7 +439,7 @@
         const url = URL.createObjectURL(blob);
         downloadBlob(url, name);
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        setStatus('Exported ' + target.label + ' video (' + secs + 's .webm).' + (notes ? ' Note: ' + notes : '') + ' Log in to save it to the local library.');
+        setStatus('Exported ' + target.label + ' video (' + secs + 's ' + fmt + ').' + (notes ? ' Note: ' + notes : '') + ' Log in to save it to the local library.');
       }
     };
     const startMs = performance.now(), totalMs = secs * 1000;
