@@ -117,7 +117,7 @@
       put('esCrop', 'full — nothing cut', 'good-text');
     }
 
-    const fps = Math.max(1, Math.min(30, parseInt($('#recordFps').value, 10) || 30));
+    const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 30));
     put('esFps', fps + ' fps');
 
     const secs = Math.max(2, Math.min(60, parseInt($('#recordSeconds').value, 10) || 18));
@@ -370,7 +370,7 @@
       $('#recordSeconds').value = String(secs);
     }
     secs = Math.max(2, secs);
-    const fps = Math.max(1, Math.min(30, parseInt($('#recordFps').value, 10) || 30));
+    const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 30));
     const canvas = document.createElement('canvas');
     canvas.width = target.w; canvas.height = target.h;
     if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
@@ -391,8 +391,12 @@
     try {
       const stream = canvas.captureStream(fps);
       const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-      try { recorder = new MediaRecorder(stream, { mimeType: mime }); }
-      catch (err) { recorder = new MediaRecorder(stream); }
+      const bps = Math.round(Math.min(16000000, Math.max(5000000, target.w * target.h * 0.006 * (fps / 30))));
+      try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bps }); }
+      catch (err) {
+        try { recorder = new MediaRecorder(stream, { mimeType: mime }); }
+        catch (err2) { recorder = new MediaRecorder(stream); }
+      }
     } catch (err) {
       resetRecordingUI(); setStatus('Could not start recording: ' + err.message); return;
     }
