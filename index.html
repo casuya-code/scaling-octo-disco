@@ -7,37 +7,50 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#stageContainer">Skip to stage</a>
   <div class="app-shell">
+    <!-- Mobile sidebar scrim -->
+    <div class="sidebar-scrim" id="sidebarScrim" aria-hidden="true"></div>
+
     <!-- Sidebar -->
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div class="brand-dot"></div>
         <div>
           <h1>Multi-Ratio Video Studio</h1>
-          <span>Paste HTML • Adapt for IG, FB & YT • Safe Zones • Batch</span>
+          <span>Paste HTML • Adapt for IG, FB &amp; YT • Safe Zones • Batch</span>
         </div>
       </div>
 
       <div>
-        <div class="section-title">Preset & Run</div>
-        <select id="presetSelect" class="mock-select">
+        <div class="section-title">Preset &amp; Run</div>
+        <select id="presetSelect" class="mock-select" aria-label="Animation preset">
           <option value="all8">All 8 Circle Theorems (Complete)</option>
           <option value="demo">Single Theorem Sample</option>
           <option value="blank">Blank HTML Starter</option>
         </select>
-        <button class="btn primary" id="runBtn">Run / Refresh Preview</button>
+        <button class="btn primary" id="runBtn" type="button">Run / Refresh Preview</button>
       </div>
 
       <div>
         <div class="section-title">Platform Ratios</div>
-        <button class="ratio-item ratio-tab active" data-ratio="9:16" data-w="1080" data-h="1920" data-platform="reels" data-label="IG Reels / YT Shorts"><span>IG / YT Shorts</span><small>9:16</small></button>
-        <button class="ratio-item ratio-tab" data-ratio="4:5" data-w="1080" data-h="1350" data-platform="portrait" data-label="IG & FB Portrait"><span>IG / FB Portrait</span><small>4:5</small></button>
-        <button class="ratio-item ratio-tab" data-ratio="16:9" data-w="1920" data-h="1080" data-platform="landscape" data-label="YT / FB Landscape"><span>YT / FB Landscape</span><small>16:9</small></button>
-        <button class="ratio-item ratio-tab" data-ratio="1:1" data-w="1080" data-h="1080" data-platform="square" data-label="Square Feed"><span>Square Feed</span><small>1:1</small></button>
+        <div id="ratioTabs">
+          <button class="ratio-item ratio-tab active" type="button" aria-pressed="true" data-ratio="9:16" data-w="1080" data-h="1920" data-platform="reels" data-label="IG Reels / YT Shorts"><span>IG / YT Shorts</span><small>9:16</small></button>
+          <button class="ratio-item ratio-tab" type="button" aria-pressed="false" data-ratio="4:5" data-w="1080" data-h="1350" data-platform="portrait" data-label="IG &amp; FB Portrait"><span>IG / FB Portrait</span><small>4:5</small></button>
+          <button class="ratio-item ratio-tab" type="button" aria-pressed="false" data-ratio="16:9" data-w="1920" data-h="1080" data-platform="landscape" data-label="YT / FB Landscape"><span>YT / FB Landscape</span><small>16:9</small></button>
+          <button class="ratio-item ratio-tab" type="button" aria-pressed="false" data-ratio="1:1" data-w="1080" data-h="1080" data-platform="square" data-label="Square Feed"><span>Square Feed</span><small>1:1</small></button>
+        </div>
+        <div class="custom-ratio">
+          <label class="field-label" for="customW">Custom W</label>
+          <input type="number" id="customW" class="mock-input" min="16" max="4096" placeholder="1080" />
+          <label class="field-label" for="customH">Custom H</label>
+          <input type="number" id="customH" class="mock-input" min="16" max="4096" placeholder="1920" />
+          <button class="btn small" id="customRatioBtn" type="button">Add Custom Ratio</button>
+        </div>
       </div>
 
       <div>
-        <div class="section-title">Thumbnail & Video</div>
+        <div class="section-title">Thumbnail &amp; Video</div>
         <label class="field-label" for="thumbTitle">Title</label>
         <input type="text" id="thumbTitle" class="mock-input" placeholder="e.g. 8 Circle Theorems" />
         <label class="field-label" for="thumbSubtitle">Subtitle</label>
@@ -47,39 +60,56 @@
           <option value="contain">Fit Inside (Shows Everything)</option>
           <option value="cover">Fill Frame (Crops to Fill)</option>
         </select>
-        <label class="field-label" for="recordSeconds">Duration (sec)</label>
-        <input type="number" id="recordSeconds" class="mock-input" min="2" max="180" value="18" />
+        <label class="field-label" for="recordSeconds">Duration (sec, max 60)</label>
+        <input type="number" id="recordSeconds" class="mock-input" min="2" max="60" value="18" />
+        <label class="field-label" for="recordFps">Recording FPS</label>
+        <select id="recordFps" class="mock-select" aria-label="Recording frames per second">
+          <option value="15">15 fps (lighter)</option>
+          <option value="24">24 fps</option>
+          <option value="30" selected>30 fps (default)</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="section-title">Project &amp; History</div>
+        <div class="sidebar-actions">
+          <button class="btn" id="undoBtn" type="button" disabled>Undo (Ctrl+Z)</button>
+          <button class="btn" id="redoBtn" type="button" disabled>Redo (Ctrl+Shift+Z)</button>
+          <button class="btn" id="saveBtn" type="button">Save Project</button>
+          <button class="btn" id="loadBtn" type="button">Load Project</button>
+        </div>
       </div>
 
       <div>
         <div class="section-title">Actions</div>
         <div class="sidebar-actions">
-          <button class="btn" id="copyBtn">Copy Adapted HTML</button>
-          <button class="btn" id="downloadHtmlBtn">Download .HTML</button>
-          <button class="btn" id="clearBtn">Clear</button>
+          <button class="btn" id="copyBtn" type="button">Copy Adapted HTML</button>
+          <button class="btn" id="downloadHtmlBtn" type="button">Download .HTML</button>
+          <button class="btn" id="clearBtn" type="button">Clear Editor</button>
         </div>
       </div>
     </aside>
 
     <!-- Main Area -->
     <div class="main-area">
-      <!-- Topbar -->
       <header class="topbar">
-        <span class="pill" id="activeSpec">IG Reels / YT Shorts (9:16) • 1080×1920</span>
+        <div class="topbar-left">
+          <button class="btn menu-toggle" id="menuToggle" type="button" aria-label="Toggle sidebar" aria-expanded="false">☰</button>
+          <span class="pill" id="activeSpec">IG Reels / YT Shorts (9:16) • 1080×1920</span>
+        </div>
         <div class="topbar-actions">
           <label class="toggle-pill">
             <input type="checkbox" id="safeZoneToggle" checked />
             <span>Safe Zones</span>
           </label>
-          <button class="btn green" id="thumbBtn">Capture Thumb (.PNG)</button>
-          <button class="btn green" id="batchThumbBtn">All 4 Thumbs</button>
-          <button class="btn amber" id="recBtn">Record Video (.WEBM)</button>
+          <button class="btn green" id="thumbBtn" type="button">Capture Thumb (.PNG)</button>
+          <button class="btn green" id="batchThumbBtn" type="button">All 4 Thumbs</button>
+          <button class="btn amber" id="recBtn" type="button">Record Video (.WEBM)</button>
+          <button class="btn" id="recCancelBtn" type="button" disabled>Cancel</button>
         </div>
       </header>
 
-      <!-- Grid Layout -->
       <main class="grid">
-        <!-- Live Ratio Stage Panel -->
         <section class="panel">
           <div class="panel-head">
             <h2>Live Ratio Stage</h2>
@@ -88,37 +118,33 @@
           <div class="stage-box" id="stageContainer">
             <div class="frame-box" id="frameBox">
               <canvas class="frame-backdrop" id="frameBackdrop"></canvas>
-              <iframe id="previewFrame" sandbox="allow-scripts allow-same-origin"></iframe>
-              <div class="thumb-banner" id="overlayBadge" style="display:none;">
+              <iframe id="previewFrame" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" title="Animation preview"></iframe>
+              <div class="thumb-banner" id="overlayBadge" style="display:none;" aria-hidden="true">
                 <span class="banner-title" id="overlayTitle"></span>
                 <span class="banner-sub" id="overlaySub"></span>
               </div>
-              <div class="safe-zone-layer" id="safeZoneLayer"></div>
+              <div class="safe-zone-layer" id="safeZoneLayer" aria-hidden="true"></div>
             </div>
           </div>
-          <div class="status-bar">
+          <div class="status-bar" role="status" aria-live="polite" aria-atomic="true">
             <span id="statusMsg">Ready</span>
             <span id="recTimer"></span>
           </div>
         </section>
 
-        <!-- Right Stack: HTML Animation + Thumbnails -->
         <div class="right-stack">
-          <!-- HTML Animation Panel -->
           <section class="panel">
-            <div class="panel-head">
-              <h2>Paste HTML Animation</h2>
-            </div>
-            <textarea id="htmlInput" class="code-box code-input" spellcheck="false" placeholder="Paste your full <!DOCTYPE html>... animation code here"></textarea>
+            <div class="panel-head"><h2>Paste HTML Animation</h2></div>
+            <textarea id="htmlInput" class="code-box code-input" spellcheck="false" aria-label="Paste HTML animation code" placeholder="Paste your full &lt;!DOCTYPE html&gt;... animation code here"></textarea>
+            <p class="note tiny">Pasted HTML runs in a same-origin preview frame. Only paste code you trust.</p>
           </section>
 
-          <!-- Captured Thumbnails Panel -->
           <section class="panel">
             <div class="panel-head">
               <h2>Captured Thumbnails</h2>
               <div class="panel-head-actions">
                 <span class="pill subtle" id="thumbCount">0 saved</span>
-                <button class="btn small" id="clearThumbsBtn">Clear</button>
+                <button class="btn small" id="clearThumbsBtn" type="button">Clear</button>
               </div>
             </div>
             <div class="thumb-grid thumb-strip" id="thumbStrip"></div>
@@ -128,6 +154,8 @@
     </div>
   </div>
 
+  <script src="presets.js"></script>
+  <script src="geometry.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
