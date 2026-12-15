@@ -59,3 +59,13 @@ test('hook is injected before pasted page scripts', function () {
   assert.notStrictEqual(headIndex, -1, 'buildAdaptedDocument must inject the hook');
   assert.match(body, /<head\[\^>\]\*>/, 'hook should be injected right after <head>');
 });
+
+test('user-facing text has no mojibake', function () {
+  // UTF-8 bytes that were once decoded as Windows-1252 and saved back as UTF-8.
+  const badSequences = ['\u00e2\u20ac\u201d', '\u00c3\u2014', '\u00e2\u20ac\u00a6', '\u00e2\u20ac\u00a2'];
+  badSequences.forEach(function (bad) {
+    assert.ok(!appSource.includes(bad), 'found mojibake ' + JSON.stringify(bad));
+  });
+  assert.match(appSource, /Ready \u2014 /);
+  assert.match(appSource, /thumbnail\u2026/);
+});

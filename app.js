@@ -1,5 +1,5 @@
 ﻿/* ============================================================
-   Multi-Ratio Video & Thumbnail Studio â€” application logic
+   Multi-Ratio Video & Thumbnail Studio — application logic
    Presets live in presets.js; pure layout math in geometry.js.
    ============================================================ */
 (function () {
@@ -56,6 +56,7 @@
   let recordStartedAt = 0;
   let history = [];
   let historyIndex = -1;
+  let inputTimer = null;
   const domSnapshots = new Map();
 
   /* --------------------------- helpers -------------------------- */
@@ -100,7 +101,10 @@
     let doc = null;
     try { doc = $('#previewFrame').contentDocument; } catch (err) { return false; }
     if (!doc || !doc.body) return false;
-    const key = ($('#htmlInput').value || '').length + ':' + currentRatio.ratio + ':' + (doc.body.textContent || '').length;
+    // Key on the *rendered* document, not the editor text: renderPreview() updates
+    // the summary before the new iframe finishes loading, so the editor value can
+    // already have changed while the old DOM is still on screen.
+    const key = currentRatio.ratio + ':' + G.fingerprint(doc.body.innerHTML || '');
     if (dom3dCache.key === key) return dom3dCache.value;
     let found = false;
     const win = doc.defaultView;
@@ -153,7 +157,7 @@
   }
   function setRenderStatus(prefix) {
     const warn = cropWarning(currentRatio);
-    setStatus(warn ? prefix + ' â€” ' + warn + '.' : prefix);
+    setStatus(warn ? prefix + ' — ' + warn + '.' : prefix);
     updateExportSummary();
   }
 
@@ -670,24 +674,29 @@
     }
     savedThumbs.unshift({
       id: Date.now() + Math.random(), dataUrl: dataUrl,
-      label: r.ratio + ' (' + r.w + 'Ã—' + r.h + ')', ratioTag: r.ratio.replace(':', 'x')
+      label: r.ratio + ' (' + r.w + '×' + r.h + ')', ratioTag: r.ratio.replace(':', 'x')
     });
     renderThumbnails();
     return true;
   }
   async function captureThumbnail() {
     const hadCanvas = !!frameCanvas();
-    setStatus('Capturing ' + currentRatio.ratio + ' thumbnailâ€¦');
+    setStatus('Capturing ' + currentRatio.ratio + ' thumbnail…');
     const ok = await captureThumbnailForRatio(currentRatio);
     if (!ok) return;
     setStatus(hadCanvas
-      ? 'Captured thumbnail at ' + currentRatio.ratio + ' (' + currentRatio.w + 'Ã—' + currentRatio.h + ')'
-      : 'Captured ' + currentRatio.ratio + ' PNG as a static snapshot â€” this page has no <canvas>.');
+      ? 'Captured thumbnail at ' + currentRatio.ratio + ' (' + currentRatio.w + '×' + currentRatio.h + ')'
+      : 'Captured ' + currentRatio.ratio + ' PNG as a static snapshot — this page has no <canvas>.');
   }
   async function captureAllRatioThumbnails() {
-    setStatus('Capturing thumbnails for all ' + RATIOS.length + ' ratiosâ€¦');
-    for (const r of RATIOS.slice().reverse()) await captureThumbnailForRatio(r);
-    setStatus('Captured thumbnails for all ' + RATIOS.length + ' ratios.');
+    setStatus('Capturing thumbnails for all ' + RATIOS.length + ' ratios…');
+    let captured = 0;
+    for (const r of RATIOS.slice().reverse()) {
+      if (await captureThumbnailForRatio(r)) captured++;
+    }
+    setStatus(captured === RATIOS.length
+      ? 'Captured thumbnails for all ' + RATIOS.length + ' ratios.'
+      : 'Captured ' + captured + ' of ' + RATIOS.length + ' thumbnails; the rest were blocked by cross-origin images.');
   }
   function renderThumbnails() {
     const count = $('#thumbCount');
@@ -883,8 +892,9 @@
     recordTimerId = setInterval(tick, Math.max(8, Math.floor(1000 / Math.max(1, fps))));
   }
   function recordingNotes(target, extra) {
+    const crop = cropWarning(target);
     return [
-      cropWarning(target) ? cropWarning(target) + '.' : '',
+      crop ? crop + '.' : '',
       bannerOverlapsSafeZone(target) ? 'the title banner will sit over the platform UI band.' : '',
       extra || ''
     ].filter(Boolean).join(' Note: ');
@@ -924,7 +934,7 @@
     const audioTrack = await prepareAudioTrack();
     // The user may have cancelled while the audio was decoding / permission prompt.
     if (!isRecording || recordCancelled) { resetRecordingUI(); return; }
-    let stream = null, chosenMime = 'video/webm', recorder = null;
+    let stream = null, chosenMime = 'video/webm', recorder = null, audioNote = '';
     try {
       stream = canvas.captureStream(fps);
       if (audioTrack) stream.addTrack(audioTrack);
@@ -932,7 +942,7 @@
       if (audioTrack && AUDIO_MIMES.indexOf(chosenMime) === -1) {
         try { stream.removeTrack(audioTrack); } catch (err) {}
         stopRecordAudio();
-        setStatus('This browser cannot encode audio in the selected format. Recording video only.');
+        audioNote = 'This browser cannot encode audio in this format, so the video has no audio.';
       }
       recorder = makeRecorder(stream, chosenMime, target, fps);
       if (recorder.mimeType) chosenMime = recorder.mimeType;
@@ -959,7 +969,7 @@
       return;
     }
     const gpuNote = flags.gpu ? 'WebGPU frames are copied from the GPU each frame, so the frame rate may be lower than 60 fps.' : '';
-    const notes = recordingNotes(target, gpuNote);
+    const notes = recordingNotes(target, [gpuNote, audioNote].filter(Boolean).join(' '));
     setStatus(notes ? 'Recording ' + target.label + ' - ' + notes : 'Recording ' + target.label + '...');
     runRecordingLoop(secs, fps, function () { drawFrameToExportCanvas(canvas, target); });
   }
@@ -1059,7 +1069,7 @@
     const audioTrack = await prepareAudioTrack();
     // The user may have cancelled while the audio was decoding / permission prompt.
     if (!isRecording || recordCancelled) { resetRecordingUI(); return; }
-    let stream = null, chosenMime = 'video/webm', recorder = null;
+    let stream = null, chosenMime = 'video/webm', recorder = null, audioNote = '';
     try {
       stream = canvas.captureStream(fps);
       if (audioTrack) stream.addTrack(audioTrack);
@@ -1067,6 +1077,7 @@
       if (audioTrack && AUDIO_MIMES.indexOf(chosenMime) === -1) {
         try { stream.removeTrack(audioTrack); } catch (err) {}
         stopRecordAudio();
+        audioNote = 'This browser cannot encode audio in this format, so the video has no audio.';
       }
       recorder = makeRecorder(stream, chosenMime, target, fps);
       if (recorder.mimeType) chosenMime = recorder.mimeType;
@@ -1112,7 +1123,7 @@
     const stageNote = aspectOff
       ? 'the stage did not match ' + target.ratio + ', so the capture is centre-cropped to fit.'
       : 'Tab capture records at screen resolution, so maximise this window for a sharper export.';
-    const notes = recordingNotes(target, stageNote);
+    const notes = recordingNotes(target, [stageNote, audioNote].filter(Boolean).join(' '));
     setStatus(notes ? 'Recording ' + target.label + ' (tab) - ' + notes : 'Recording ' + target.label + ' (tab capture)...');
     runRecordingLoop(secs, fps, drawTabFrame);
   }
@@ -1176,6 +1187,7 @@
   }
   function resetRecordingUI() {
     isRecording = false;
+    recordStartedAt = 0;
     if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
     stopRecordAudio();
     stopRecordDisplay();
@@ -1294,6 +1306,10 @@
   }
 
   /* --------------------------- presets -------------------------- */
+  /** A pending debounce must not re-add an older value after Undo/Redo/Load. */
+  function cancelPendingHistory() {
+    if (inputTimer) { clearTimeout(inputTimer); inputTimer = null; }
+  }
   function pushHistory(value) {
     if (history[historyIndex] === value) return;
     history = history.slice(0, historyIndex + 1);
@@ -1308,6 +1324,7 @@
   }
   function undo() {
     if (historyIndex <= 0) return;
+    cancelPendingHistory();
     historyIndex--;
     $('#htmlInput').value = history[historyIndex];
     refreshCharCount(); updateUndoButtons(); renderPreview();
@@ -1315,12 +1332,14 @@
   }
   function redo() {
     if (historyIndex >= history.length - 1) return;
+    cancelPendingHistory();
     historyIndex++;
     $('#htmlInput').value = history[historyIndex];
     refreshCharCount(); updateUndoButtons(); renderPreview();
     setStatus('Redo');
   }
   function loadPreset() {
+    cancelPendingHistory();
     const choice = $('#presetSelect').value;
     const value = choice === 'all8' ? ALL8_THEOREMS_HTML
       : choice === 'demo' ? SAMPLE_HTML
@@ -1331,6 +1350,7 @@
     renderPreview();
   }
   function clearEditor() {
+    cancelPendingHistory();
     $('#htmlInput').value = '';
     refreshCharCount();
     pushHistory('');
@@ -1346,13 +1366,13 @@
 
   /* --------------------------- ratios --------------------------- */
   function makeRatio(ratio, w, h, platform, label) {
-    return { ratio: ratio, w: w, h: h, platform: platform || 'custom', label: label || ('Custom ' + ratio + ' (' + w + 'Ã—' + h + ')') };
+    return { ratio: ratio, w: w, h: h, platform: platform || 'custom', label: label || ('Custom ' + ratio + ' (' + w + '×' + h + ')') };
   }
   function selectRatio(btn) {
     $$('.ratio-tab').forEach(function (el) { el.classList.remove('active'); el.setAttribute('aria-pressed', 'false'); });
     btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true');
     currentRatio = makeRatio(btn.dataset.ratio, parseInt(btn.dataset.w, 10), parseInt(btn.dataset.h, 10), btn.dataset.platform, btn.dataset.label);
-    $('#activeSpec').textContent = currentRatio.label + ' â€¢ ' + currentRatio.w + 'Ã—' + currentRatio.h;
+    $('#activeSpec').textContent = currentRatio.label + ' • ' + currentRatio.w + '×' + currentRatio.h;
     fitFrameBox(); renderSafeZones(); postResize(); setRenderStatus('Switched stage to ' + currentRatio.label);
   }
   function applyCustomRatio(silent) {
@@ -1375,7 +1395,7 @@
     btn.addEventListener('click', function () { selectRatio(btn); });
     $('#ratioTabs').appendChild(btn);
     selectRatio(btn);
-    if (silent !== true) setStatus('Custom ratio ' + w + 'Ã—' + h + ' added and selected.');
+    if (silent !== true) setStatus('Custom ratio ' + w + '×' + h + ' added and selected.');
     return btn;
   }
   function fitFrameBox() {
@@ -1407,6 +1427,7 @@
         subtitle: $('#thumbSubtitle').value,
         watermark: $('#watermarkText').value,
         fit: fitMode(), duration: $('#recordSeconds').value, fps: $('#recordFps').value,
+        source: recordSourceSetting(),
         ratio: {
           ratio: currentRatio.ratio,
           w: currentRatio.w,
@@ -1425,6 +1446,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) { setStatus('No saved project found.'); return; }
       const data = JSON.parse(raw);
+      cancelPendingHistory();
       if (typeof data.html === 'string') $('#htmlInput').value = data.html;
       if (typeof data.title === 'string') $('#thumbTitle').value = data.title;
       if (typeof data.subtitle === 'string') $('#thumbSubtitle').value = data.subtitle;
@@ -1432,6 +1454,9 @@
       if (data.fit === 'cover' || data.fit === 'contain') $('#fitMode').value = data.fit;
       if (data.duration) $('#recordSeconds').value = data.duration;
       if (data.fps) $('#recordFps').value = data.fps;
+      if (data.source === 'auto' || data.source === 'canvas' || data.source === 'tab') {
+        $('#recordSource').value = data.source;
+      }
       if (data.preset) $('#presetSelect').value = data.preset;
       if (data.ratio && data.ratio.w && data.ratio.h) {
         let ratioBtn = $$('.ratio-tab').find(function (el) {
@@ -1524,7 +1549,7 @@
         const el = $('#' + id); if (el) el.disabled = true;
       });
       const lib = $('#libraryNote');
-      if (lib) lib.textContent = 'Unavailable in static mode â€” run the local server to save videos.';
+      if (lib) lib.textContent = 'Unavailable in static mode — run the local server to save videos.';
     }
     showAccount();
     updateExportSummary();
@@ -1591,7 +1616,7 @@
       const meta = document.createElement('div');
       meta.className = 'video-meta';
       const name = document.createElement('span');
-      name.textContent = v.name + ' â€¢ ' + fmtSize(v.size);
+      name.textContent = v.name + ' • ' + fmtSize(v.size);
       const exp = document.createElement('span');
       exp.textContent = 'expires ' + String(v.expires_at).replace('T', ' ').slice(0, 16);
       meta.appendChild(name); meta.appendChild(exp);
@@ -1730,11 +1755,13 @@
       setTimeout(updateExportSummary, 300);
     });
 
-    let inputTimer = null;
     $('#htmlInput').addEventListener('input', function () {
       refreshCharCount();
-      clearTimeout(inputTimer);
-      inputTimer = setTimeout(function () { pushHistory($('#htmlInput').value); }, 400);
+      cancelPendingHistory();
+      inputTimer = setTimeout(function () {
+        inputTimer = null;
+        pushHistory($('#htmlInput').value);
+      }, 400);
     });
     $('#htmlInput').addEventListener('keydown', function (ev) {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
@@ -1773,7 +1800,7 @@
     updateOverlayBadge();
     updateExportSummary();
     checkAuth();
-    setStatus('Ready â€” ' + currentRatio.label);
+    setStatus('Ready — ' + currentRatio.label);
   }
   init();
 })();
