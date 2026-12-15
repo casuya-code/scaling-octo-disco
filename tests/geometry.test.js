@@ -50,4 +50,66 @@ test('paper seam offset is continuous across canvas edge (contain)', function ()
   assert.ok(Math.abs(y - (L.dy % step)) < step);
 });
 
+test('viewportCrop maps CSS pixels to captured pixels', function () {
+  const c = G.viewportCrop(
+    { left: 100, top: 50, width: 300, height: 400 },
+    { w: 1000, h: 800 },
+    { w: 2000, h: 1600 }
+  );
+  assert.deepStrictEqual(c, { sx: 200, sy: 100, sw: 600, sh: 800 });
+});
+test('viewportCrop clamps to the captured frame', function () {
+  const c = G.viewportCrop(
+    { left: -20, top: 780, width: 400, height: 100 },
+    { w: 1000, h: 800 },
+    { w: 1000, h: 800 }
+  );
+  assert.strictEqual(c.sx, 0);
+  assert.strictEqual(c.sy, 780);
+  assert.strictEqual(c.sh, 20);
+  assert.ok(c.sw <= 1000 && c.sh <= 800);
+});
+test('viewportCrop rejects empty input', function () {
+  assert.strictEqual(G.viewportCrop(null, { w: 1, h: 1 }, { w: 1, h: 1 }), null);
+  assert.strictEqual(G.viewportCrop({ left: 0, top: 0, width: 10, height: 10 }, { w: 0, h: 0 }, { w: 10, h: 10 }), null);
+});
+test('viewportCrop centre-crops a region wider than the export ratio', function () {
+  const c = G.viewportCrop(
+    { left: 0, top: 0, width: 1000, height: 500 },
+    { w: 1000, h: 500 },
+    { w: 1000, h: 500 },
+    9 / 16
+  );
+  assert.strictEqual(c.sh, 500);
+  assert.strictEqual(c.sw, Math.round(500 * (9 / 16)));
+  assert.strictEqual(c.sx, Math.round((1000 - c.sw) / 2));
+  assert.ok(Math.abs(c.sw / c.sh - 9 / 16) < 0.01, 'matches the export ratio');
+});
+test('viewportCrop trims height for a region taller than the export ratio', function () {
+  const c = G.viewportCrop(
+    { left: 40, top: 0, width: 400, height: 1200 },
+    { w: 1000, h: 1200 },
+    { w: 1000, h: 1200 },
+    1
+  );
+  assert.strictEqual(c.sw, 400);
+  assert.strictEqual(c.sh, 400);
+  assert.strictEqual(c.sy, 400);
+  assert.ok(c.sy >= 0 && c.sy + c.sh <= 1200);
+});
+test('viewportCrop leaves an exactly matching region alone', function () {
+  const base = G.viewportCrop(
+    { left: 100, top: 100, width: 900, height: 1600 },
+    { w: 1000, h: 1800 },
+    { w: 1000, h: 1800 }
+  );
+  const withAspect = G.viewportCrop(
+    { left: 100, top: 100, width: 900, height: 1600 },
+    { w: 1000, h: 1800 },
+    { w: 1000, h: 1800 },
+    9 / 16
+  );
+  assert.deepStrictEqual(withAspect, base);
+});
+
 console.log('\n' + passed + ' tests passed.');

@@ -841,3 +841,49 @@ iframe#previewFrame {
 .sidebar-actions.two-col .btn { padding: 9px 8px; font-size: 11px; }
 .sidebar-actions .span-2 { grid-column: 1 / -1; }
 .shortcut-note { margin-top: var(--sp-2); margin-bottom: 0; }
+
+/* ---------------- recording focus stage ----------------
+   Used by the DOM/CSS-3D tab-capture recorder. Only the preview iframe is
+   captured: everything else is hidden or sits outside the crop rectangle. */
+body.recording-focus { background: #070a12; overflow: hidden; }
+body.recording-focus .sidebar,
+body.recording-focus .sidebar-scrim,
+body.recording-focus .topbar,
+body.recording-focus .right-stack,
+body.recording-focus .panel-head { display: none !important; }
+body.recording-focus .app-shell { display: block; min-height: 0; }
+body.recording-focus .main-area { display: block; }
+body.recording-focus .grid { display: block; padding: 0; }
+body.recording-focus .panel {
+  border: none; background: transparent; box-shadow: none; padding: 0;
+  gap: 0; border-radius: 0;
+}
+body.recording-focus .stage-box {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 52px;
+  min-height: 0; padding: 8px; border: none; border-radius: 0;
+  background: #070a12; z-index: 60; display: flex;
+}
+body.recording-focus .frame-box {
+  border-radius: 0; box-shadow: none;
+  /* Exact stage size for the capture crop: no transition, no flex shrink. */
+  transition: none; flex: 0 0 auto;
+}
+body.recording-focus .stage-footer {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 52px; margin: 0;
+  padding: 6px 12px; border-top: 1px solid var(--border); background: #0b0f17;
+  display: flex; flex-direction: row; align-items: center; gap: var(--sp-2);
+  z-index: 70;
+}
+body.recording-focus .stage-footer-head { flex: 0 0 auto; min-width: 0; }
+body.recording-focus .stage-footer-title { display: none; }
+body.recording-focus .status-bar { flex: 1 1 auto; min-height: 0; padding: 6px 10px; font-size: 11px; }
+body.recording-focus .export-summary { display: none; }
+body.recording-focus .safe-zone-layer,
+body.recording-focus .watermark-overlay,
+body.recording-focus .thumb-banner { visibility: hidden !important; }
+
+/* "Finish & save" lives in the focus footer: the topbar buttons are hidden while
+   the stage is maximised for tab capture. */
+.focus-stop { display: none; }
+body.recording-focus .focus-stop { display: inline-flex; align-items: center; padding: 6px 12px; font-size: 11px; }
+body.recording-focus .focus-stop:disabled { opacity: 0.5; cursor: not-allowed; }

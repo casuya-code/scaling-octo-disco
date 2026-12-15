@@ -72,7 +72,45 @@
     return (h >>> 0).toString(36);
   }
 
-  const api = { PAPER, BANNER, bannerFraction, contentRect, computeLayout, cropPercent, fingerprint };
+  /**
+   * Map a DOM rect (CSS pixels, viewport coordinates) onto a tab-capture video
+   * frame. Used by the DOM/3D recorder to crop the shared tab down to the stage.
+   * `view` is the viewport size in CSS pixels, `video` the captured frame size.
+   * Pass `aspect` (width / height) to centre-crop the region to the export ratio,
+   * so captured pixels fill the frame without letterboxing or stretching.
+   */
+  function viewportCrop(rect, view, video, aspect) {
+    if (!rect || !view || !video) return null;
+    const vw = view.w || 0, vh = view.h || 0;
+    const tw = video.w || 0, th = video.h || 0;
+    if (vw <= 0 || vh <= 0 || tw <= 0 || th <= 0) return null;
+    const kx = tw / vw, ky = th / vh;
+    let sx = Math.round((rect.left || 0) * kx);
+    let sy = Math.round((rect.top || 0) * ky);
+    let sw = Math.round((rect.width || 0) * kx);
+    let sh = Math.round((rect.height || 0) * ky);
+    sx = Math.max(0, Math.min(tw - 1, sx));
+    sy = Math.max(0, Math.min(th - 1, sy));
+    sw = Math.max(1, Math.min(tw - sx, sw));
+    sh = Math.max(1, Math.min(th - sy, sh));
+    if (aspect > 0) {
+      const current = sw / sh;
+      if (current > aspect) {
+        const nw = Math.max(1, Math.min(tw, Math.round(sh * aspect)));
+        sx += Math.round((sw - nw) / 2);
+        sw = nw;
+      } else if (current < aspect) {
+        const nh = Math.max(1, Math.min(th, Math.round(sw / aspect)));
+        sy += Math.round((sh - nh) / 2);
+        sh = nh;
+      }
+      sx = Math.max(0, Math.min(tw - sw, sx));
+      sy = Math.max(0, Math.min(th - sh, sy));
+    }
+    return { sx: sx, sy: sy, sw: sw, sh: sh };
+  }
+
+  const api = { PAPER, BANNER, bannerFraction, contentRect, computeLayout, cropPercent, fingerprint, viewportCrop };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.RatioStudioGeometry = api;
 })(typeof window !== 'undefined' ? window : null);

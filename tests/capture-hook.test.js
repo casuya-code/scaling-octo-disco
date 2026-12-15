@@ -39,6 +39,13 @@ test('capture hook snaps frames and skips blank ones', function () {
   assert.match(hook, /getContext\("2d"\)/);
 });
 
+test('capture hook reads WebGPU canvases back', function () {
+  assert.match(hook, /GPUCanvasContext/, 'must patch the canvas context');
+  assert.match(hook, /copyTextureToBuffer/, 'must copy the swap-chain texture');
+  assert.match(hook, /mapAsync/, 'must map the readback buffer');
+  assert.match(hook, /COPY_SRC/, 'must force COPY_SRC usage');
+});
+
 test('capture hook relays resize requests', function () {
   assert.match(hook, /studio:resize/);
   assert.match(hook, /dispatchEvent/, 'must dispatch a resize CustomEvent');

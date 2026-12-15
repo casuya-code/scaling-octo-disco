@@ -98,9 +98,15 @@
             </select>
           </div>
         </div>
+        <label class="field-label" for="recordSource">Video source</label>
+        <select id="recordSource" class="mock-select" aria-describedby="recordSourceNote">
+          <option value="auto" selected>Auto (canvas when available)</option>
+          <option value="canvas">Canvas / WebGL / WebGPU only</option>
+          <option value="tab">Tab capture - DOM &amp; CSS 3D</option>
+        </select>
         <label class="field-label" for="audioFile">Audio track (optional)</label>
         <input type="file" id="audioFile" class="mock-input" accept="audio/*" aria-label="Optional audio track for the video export" />
-        <p class="section-note">Video captures the stage canvas only, not the surrounding studio. WebGL/3D canvases are captured automatically (preserveDrawingBuffer is forced on), and pasted pages receive a <code>studio:resize</code> event with the export size. Set duration to the animation's full loop length; adjust overlapping callouts in the pasted HTML.</p>
+        <p class="section-note" id="recordSourceNote">Video captures the stage, never the studio UI. Canvas pages are read back pixel-for-pixel (WebGL and WebGPU included); DOM/CSS-3D pages use tab capture, which asks you to share "This Tab" and records at screen resolution. Pasted pages receive a <code>studio:resize</code> event with the export size. Set duration to the animation's full loop length.</p>
       </div>
 
       <div>
@@ -193,12 +199,14 @@
             <div class="stage-footer-head">
               <span class="stage-footer-title">Export status</span>
               <span id="recTimer" class="rec-timer"></span>
+              <button class="btn amber focus-stop" id="focusStopBtn" type="button" title="Stop and save the current recording">Finish &amp; save</button>
             </div>
             <div class="status-bar" role="status" aria-live="polite" aria-atomic="true">
               <span id="statusMsg">Ready</span>
             </div>
             <div class="export-summary" id="exportSummary" aria-label="Export summary">
               <div><span class="es-label">Output</span><span class="es-val" id="esOutput">&mdash;</span></div>
+              <div><span class="es-label">Source</span><span class="es-val" id="esSource">&mdash;</span></div>
               <div><span class="es-label">Fit</span><span class="es-val" id="esFit">&mdash;</span></div>
               <div><span class="es-label">Content</span><span class="es-val" id="esCrop">&mdash;</span></div>
               <div><span class="es-label">Frame rate</span><span class="es-val" id="esFps">&mdash;</span></div>

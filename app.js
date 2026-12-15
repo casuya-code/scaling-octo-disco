@@ -49,7 +49,11 @@
   let recorderRef = null;
   let recordTimerId = null;
   let recordAudio = { ctx: null, src: null, dest: null };
+  let recordDisplay = null;
+  let recordVideoEl = null;
+  let focusMode = false;
   let recordCancelled = false;
+  let recordStartedAt = 0;
   let history = [];
   let historyIndex = -1;
   const domSnapshots = new Map();
@@ -165,13 +169,23 @@
       ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=h264', 'video/mp4'].some(function (m) { return MediaRecorder.isTypeSupported(m); });
     const flags = pageFlags();
     const kinds = (flags.gl ? ' \u00b7 WebGL' : '') + (flags.gpu ? ' \u00b7 WebGPU' : '');
-    put('esOutput', currentRatio.w + 'x' + currentRatio.h + ' ' + (canMp4 ? 'MP4' : 'WebM') + kinds, flags.gpu ? 'warn-text' : '');
+    put('esOutput', currentRatio.w + 'x' + currentRatio.h + ' ' + (canMp4 ? 'MP4' : 'WebM') + kinds);
+
+    const source = resolvedRecordSource();
+    put('esSource', source === 'tab' ? 'Tab capture (DOM/3D)' : 'Canvas readback', source === 'tab' ? 'warn-text' : 'good-text');
+    const recBtn = $('#recBtn');
+    if (recBtn) {
+      recBtn.title = source === 'tab'
+        ? 'Records the shared tab (browser asks for permission) - use for DOM/CSS-3D animation'
+        : 'Records the page canvas directly (2D, WebGL or WebGPU)';
+    }
+
     const fit = fitMode();
     put('esFit', fit === 'cover' ? 'Fill Frame' : 'Fit Inside', fit === 'cover' ? 'warn-text' : 'good-text');
 
     const inner = pageSize();
     if (!inner) {
-      put('esCrop', 'no canvas â€” PNG still only', 'warn-text');
+      put('esCrop', source === 'tab' ? 'whole page - no canvas needed' : 'no canvas - PNG only', source === 'tab' ? 'good-text' : 'warn-text');
     } else if (fit === 'cover') {
       const c = G.cropPercent(currentRatio, inner, fraction());
       const parts = [];
@@ -179,15 +193,15 @@
       if (c.w > 0) parts.push(c.w + '% width');
       put('esCrop', parts.length ? 'crops ' + parts.join(' + ') : 'no crop', parts.length ? 'warn-text' : 'good-text');
     } else {
-      put('esCrop', 'full â€” nothing cut', 'good-text');
+      put('esCrop', 'full - nothing cut', 'good-text');
     }
 
-    if (!pageSize() && detectDom3d()) {
-      put('esCrop', '3D DOM \u00b7 PNG still only (flattened)', 'warn-text');
+    if (!inner && detectDom3d()) {
+      put('esCrop', source === 'tab' ? 'CSS 3D - tab capture keeps depth' : 'CSS 3D - switch Source to Tab capture', source === 'tab' ? 'good-text' : 'warn-text');
     }
 
     const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 60));
-    put('esFps', fps + ' fps');
+    put('esFps', fps + ' fps' + (source === 'tab' ? ' (screen speed)' : ''));
 
     const secs = Math.max(2, Math.min(60, parseInt($('#recordSeconds').value, 10) || 18));
     const audioEl = $('#audioFile');
@@ -207,13 +221,15 @@
   }
 
   /* --------------------- in-page capture hook ------------------- */
-  // Injected into the preview document. It does three jobs:
+  // Injected into the preview document. It does four jobs:
   //  1. Forces preserveDrawingBuffer:true on WebGL contexts, so the drawing
   //     buffer stays readable when the studio composes frames outside the
   //     page's own render loop (otherwise async reads return transparent).
-  //  2. Snapshots the largest visible canvas right after each animation frame,
+  //  2. Reads WebGPU canvases back through copyTextureToBuffer/mapAsync, because
+  //     drawImage() on a WebGPU canvas returns transparent pixels.
+  //  3. Snapshots the largest visible canvas right after each animation frame,
   //     while the page's drawing buffer is guaranteed valid.
-  //  3. Relays resize requests as a "studio:resize" CustomEvent so pasted pages
+  //  4. Relays resize requests as a "studio:resize" CustomEvent so pasted pages
   //     can size their renderer to the export resolution.
   const CAPTURE_HOOK = '<script id="studio-capture-hook">' + [
     '(function(){',
@@ -236,6 +252,121 @@
     '      };',
     '    }',
     '  } catch (e) {}',
+    // --- WebGPU texture readback -------------------------------------------
+    '  var gpuStates = [], gpuSeq = 0, gpuPublished = 0, gpuLastCopy = 0;',
+    '  var gpuCanvases = new WeakSet();',
+    '  var GPU_CU = window.GPUTextureUsage || { COPY_SRC: 1, RENDER_ATTACHMENT: 16 };',
+    '  var GPU_BU = window.GPUBufferUsage || { COPY_DST: 8, MAP_READ: 1 };',
+    '  var GPU_MM = window.GPUMapMode || { READ: 1 };',
+    '  function gpuStateFor(ctx) {',
+    '    for (var i = 0; i < gpuStates.length; i++) if (gpuStates[i].ctx === ctx) return gpuStates[i];',
+    '    var st = { ctx: ctx, pool: [] };',
+    '    gpuStates.push(st);',
+    '    return st;',
+    '  }',
+    '  function gpuPlan(st) {',
+    '    var tex = st.texture, w = tex.width, h = tex.height;',
+    '    if (!w || !h) return null;',
+    '    var fmt = String(st.format);',
+    '    var bgra = fmt.indexOf("bgra") === 0, rgba = fmt.indexOf("rgba") === 0;',
+    '    if (!bgra && !rgba) return null;',
+    '    var bpr = Math.ceil(w * 4 / 256) * 256, size = bpr * h;',
+    '    var buffer = st.pool.pop();',
+    '    if (!buffer || buffer.size !== size) {',
+    '      if (buffer) { try { buffer.destroy(); } catch (e) {} }',
+    '      buffer = st.device.createBuffer({ size: size, usage: GPU_BU.COPY_DST | GPU_BU.MAP_READ });',
+    '    }',
+    '    var enc = st.device.createCommandEncoder();',
+    '    enc.copyTextureToBuffer({ texture: tex }, { buffer: buffer, bytesPerRow: bpr, rowsPerImage: h }, { width: w, height: h, depthOrArrayLayers: 1 });',
+    '    return { cmd: enc.finish(), buffer: buffer, w: w, h: h, bpr: bpr, bgra: bgra, alphaMode: st.alphaMode };',
+    '  }',
+    '  function gpuFinish(st, info) {',
+    '    info.buffer.mapAsync(GPU_MM.READ).then(function () {',
+    '      try {',
+    '        var src = new Uint8Array(info.buffer.getMappedRange());',
+    '        var out = new Uint8ClampedArray(info.w * info.h * 4);',
+    '        for (var y = 0; y < info.h; y++) {',
+    '          var s0 = y * info.bpr, d0 = y * info.w * 4;',
+    '          for (var x = 0; x < info.w; x++) {',
+    '            var i = s0 + x * 4, j = d0 + x * 4;',
+    '            var r = info.bgra ? src[i + 2] : src[i];',
+    '            var g = src[i + 1];',
+    '            var b = info.bgra ? src[i] : src[i + 2];',
+    '            var a = src[i + 3];',
+    '            if (info.alphaMode === "premultiplied" && a > 0 && a < 255) {',
+    '              r = Math.min(255, Math.round(r * 255 / a));',
+    '              g = Math.min(255, Math.round(g * 255 / a));',
+    '              b = Math.min(255, Math.round(b * 255 / a));',
+    '            }',
+    '            out[j] = r; out[j + 1] = g; out[j + 2] = b; out[j + 3] = a;',
+    '          }',
+    '        }',
+    '        info.buffer.unmap();',
+    '        st.pool.push(info.buffer);',
+    '        if (info.seq > gpuPublished) {',
+    '          gpuPublished = info.seq;',
+    '          var cv = st.image || (st.image = document.createElement("canvas"));',
+    '          if (cv.width !== info.w || cv.height !== info.h) { cv.width = info.w; cv.height = info.h; }',
+    '          cv.getContext("2d").putImageData(new ImageData(out, info.w, info.h), 0, 0);',
+    '          window.__studioFrame = cv;',
+    '          window.__studioFrameAt = Date.now();',
+    '          window.__studioImageSource = "webgpu";',
+    '          window.__studioTainted = false;',
+    '        }',
+    '        window.__studioGPURead = (window.__studioGPURead || 0) + 1;',
+    '      } catch (e) {',
+    '        window.__studioFrameError = String(e && e.message || e);',
+    '        try { info.buffer.unmap(); } catch (e2) {}',
+    '        try { st.pool.push(info.buffer); } catch (e3) {}',
+    '      }',
+    '    }).catch(function (e) {',
+    '      window.__studioFrameError = String(e && e.message || e);',
+    '      try { st.pool.push(info.buffer); } catch (e2) {}',
+    '    });',
+    '  }',
+    '  try {',
+    '    if (window.GPUCanvasContext && window.GPUQueue) {',
+    '      var origCfg = GPUCanvasContext.prototype.configure;',
+    '      GPUCanvasContext.prototype.configure = function (cfg) {',
+    '        window.__studioHasWebGPU = true;',
+    '        var c = {}; if (cfg) for (var k in cfg) c[k] = cfg[k];',
+    '        c.usage = (c.usage || GPU_CU.RENDER_ATTACHMENT) | GPU_CU.COPY_SRC;',
+    '        var st = gpuStateFor(this);',
+    '        st.device = c.device; st.format = c.format || "bgra8unorm"; st.alphaMode = c.alphaMode || "opaque";',
+    '        try { gpuCanvases.add(this.canvas); } catch (e) {}',
+    '        return origCfg.call(this, c);',
+    '      };',
+    '      var origTex = GPUCanvasContext.prototype.getCurrentTexture;',
+    '      GPUCanvasContext.prototype.getCurrentTexture = function () {',
+    '        var tex = origTex.apply(this, arguments);',
+    '        try { var st = gpuStateFor(this); st.texture = tex; st.pending = true; } catch (e) {}',
+    '        return tex;',
+    '      };',
+    '      var origSub = GPUQueue.prototype.submit;',
+    '      GPUQueue.prototype.submit = function (bufs) {',
+    '        var st = null, info = null;',
+    '        try {',
+    '          var now = Date.now();',
+    '          if (window.__studioCaptureHot || now - gpuLastCopy > 250) {',
+    '            for (var s = 0; s < gpuStates.length; s++) {',
+    '              var cand = gpuStates[s];',
+    '              if (cand.device && cand.device.queue === this && cand.pending && cand.texture && cand.pool.length < 4) { st = cand; break; }',
+    '            }',
+    '          }',
+    '          if (st) info = gpuPlan(st);',
+    '        } catch (e) { st = null; info = null; }',
+    '        if (!info) return origSub.apply(this, arguments);',
+    '        var list = Array.prototype.slice.call(bufs);',
+    '        list.push(info.cmd);',
+    '        st.pending = false;',
+    '        gpuLastCopy = Date.now();',
+    '        var res = origSub.call(this, list);',
+    '        info.seq = ++gpuSeq;',
+    '        gpuFinish(st, info);',
+    '        return res;',
+    '      };',
+    '    }',
+    '  } catch (e) {}',
     '  function eachCanvas(root, out) {',
     '    var list; try { list = root.querySelectorAll("canvas"); } catch (e) { return; }',
     '    for (var i = 0; i < list.length; i++) out.push(list[i]);',
@@ -248,6 +379,7 @@
     '    for (var i = 0; i < all.length; i++) {',
     '      var c = all[i], w = c.width || 0, h = c.height || 0;',
     '      if (!w || !h) continue;',
+    '      if (gpuCanvases.has(c)) continue;',
     '      var r = null; try { r = c.getBoundingClientRect(); } catch (e) {}',
     '      var visible = r && r.width > 0 && r.height > 0;',
     '      var score = (visible ? 1e12 : 0) + w * h;',
@@ -257,7 +389,10 @@
     '  }',
     '  function capture() {',
     '    var best = pick();',
-    '    if (!best) { window.__studioFrame = null; return; }',
+    '    if (!best) {',
+    '      if (window.__studioImageSource !== "webgpu") window.__studioFrame = null;',
+    '      return;',
+    '    }',
     '    var sample = window.__studioSample;',
     '    if (!sample) { sample = window.__studioSample = document.createElement("canvas"); }',
     '    if (sample.width !== 8 || sample.height !== 8) { sample.width = 8; sample.height = 8; }',
@@ -450,12 +585,16 @@
     ctx.restore();
   }
 
-  function composeFrame(ctx, target, domImage) {
-    const layout = computeLayoutFor(target);
+  function composeFrame(ctx, target, domImage, source, inner) {
+    const layout = inner
+      ? G.computeLayout(target, inner, fitMode(), fraction())
+      : computeLayoutFor(target);
     const area = layout.area;
     paintPaper(ctx, target.w, target.h, layout);
-    const canvas = frameCanvas();
-    if (canvas && layout.hasCanvas) {
+    const canvas = source ? null : frameCanvas();
+    if (source) {
+      source(ctx, layout.dx, layout.dy, layout.dw, layout.dh, layout);
+    } else if (canvas && layout.hasCanvas) {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(canvas, layout.dx, layout.dy, layout.dw, layout.dh);
@@ -584,16 +723,179 @@
     });
   }
 
-  async function recordStageVideo() {
-    if (isRecording) return;
-    const target = Object.assign({}, currentRatio);
+  const VIDEO_MIMES = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
+    'video/mp4;codecs=h264',
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm'
+  ];
+  // Mimes that can carry the audio track we add to the canvas stream.
+  const AUDIO_MIMES = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus'
+  ];
+
+  function recordSecondsSetting() {
     let secs = parseInt($('#recordSeconds').value, 10) || 18;
     if (secs > MAX_RECORD_SECONDS) {
       secs = MAX_RECORD_SECONDS;
       $('#recordSeconds').value = String(secs);
     }
-    secs = Math.max(2, secs);
-    const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 60));
+    return Math.max(2, secs);
+  }
+  function recordFpsSetting() {
+    return Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 60));
+  }
+  function recordSourceSetting() {
+    const el = $('#recordSource');
+    const v = el ? el.value : 'auto';
+    return v === 'canvas' || v === 'tab' ? v : 'auto';
+  }
+  /** What a Record click will actually use right now. */
+  function resolvedRecordSource() {
+    const pref = recordSourceSetting();
+    if (pref === 'canvas') return 'canvas';
+    if (pref === 'tab') return 'tab';
+    return frameCanvas() ? 'canvas' : 'tab';
+  }
+  function startRecording() {
+    return resolvedRecordSource() === 'tab' ? recordTabVideo() : recordStageVideo();
+  }
+
+  function chooseMime(hasAudio) {
+    const ok = function (m) {
+      return typeof MediaRecorder.isTypeSupported !== 'function' || MediaRecorder.isTypeSupported(m);
+    };
+    if (hasAudio) {
+      const withAudio = AUDIO_MIMES.find(ok);
+      if (withAudio) return withAudio;
+    }
+    return VIDEO_MIMES.find(ok) || 'video/webm';
+  }
+  function makeRecorder(stream, mime, target, fps) {
+    const bps = Math.round(Math.min(16000000, Math.max(5000000, target.w * target.h * 0.006 * (fps / 30))));
+    try { return new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bps }); }
+    catch (err) {
+      try { return new MediaRecorder(stream, { mimeType: mime }); }
+      catch (err2) { return new MediaRecorder(stream); }
+    }
+  }
+  async function prepareAudioTrack() {
+    const input = $('#audioFile');
+    const file = input && input.files && input.files[0];
+    if (!file) return null;
+    try {
+      const arr = await file.arrayBuffer();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) throw new Error('Web Audio is not supported in this browser.');
+      const actx = new AC();
+      if (actx.state === 'suspended') { try { await actx.resume(); } catch (err) {} }
+      const buffer = await actx.decodeAudioData(arr);
+      const src = actx.createBufferSource();
+      src.buffer = buffer;
+      const dest = actx.createMediaStreamDestination();
+      src.connect(dest);
+      recordAudio = { ctx: actx, src: src, dest: dest };
+      return dest.stream.getAudioTracks()[0] || null;
+    } catch (err) {
+      stopRecordAudio();
+      setStatus('Audio could not be prepared (' + err.message + '). Recording video without audio.');
+      return null;
+    }
+  }
+  function deliverRecording(chunks, mime, target, secs) {
+    if (recordCancelled) { setStatus('Recording cancelled.'); return; }
+    const total = chunks.reduce(function (n, c) { return n + (c && c.size ? c.size : 0); }, 0);
+    if (!total) {
+      setStatus('Recording produced no frames, so nothing was exported. Keep this window visible while recording, then try again.');
+      return;
+    }
+    const ext = mime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
+    const blob = new Blob(chunks, { type: mime || 'video/webm' });
+    // Use the real take length: recordings can stop early via "Finish & save" or
+    // when the user stops sharing the tab.
+    const taken = recordStartedAt ? Math.max(1, Math.round((Date.now() - recordStartedAt) / 1000)) : secs;
+    recordStartedAt = 0;
+    const name = 'video-' + target.ratio.replace(':', 'x') + '-' + taken + 's.' + ext;
+    const fmt = ext.toUpperCase();
+    const crop = cropWarning(target);
+    const ui = bannerOverlapsSafeZone(target) ? ' the title banner sits over the platform UI band.' : '';
+    const notes = [crop ? crop + '.' : '', ui.trim()].filter(Boolean).join(' Note: ');
+    if (currentUser) {
+      // Logged in: save to the local database library and keep a local download too.
+      setStatus('Saving ' + name + ' to your local library...');
+      uploadVideo(blob, name).then(function (ok) {
+        const extra = ok ? ' Saved to your local library (expires in ' + ttlHours + 'h).' : '';
+        setStatus('Exported ' + target.label + ' video (' + taken + 's ' + fmt + ').' + (notes ? ' Note: ' + notes : '') + extra);
+        const url = URL.createObjectURL(blob);
+        downloadBlob(url, name);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      });
+    } else {
+      const url = URL.createObjectURL(blob);
+      downloadBlob(url, name);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      setStatus('Exported ' + target.label + ' video (' + taken + 's ' + fmt + ').' + (notes ? ' Note: ' + notes : '') + ' Log in to save it to the local library.');
+    }
+  }
+  function attachRecorder(recorder, chunks, mime, target, secs) {
+    recorderRef = recorder;
+    recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+    recorder.onstop = function () {
+      recorderRef = null;
+      resetRecordingUI();
+      deliverRecording(chunks, mime, target, secs);
+    };
+  }
+  /**
+   * Shared stopwatch + draw loop for both recorders. `drawFrame` composes one
+   * export frame; drawing errors never abort the recording.
+   */
+  function runRecordingLoop(secs, fps, drawFrame) {
+    const startMs = performance.now(), totalMs = secs * 1000;
+    let warnedHidden = false;
+    function stopNow() {
+      if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
+      stopRecordAudio();
+      if (recorderRef && recorderRef.state !== 'inactive') {
+        try { recorderRef.stop(); } catch (err) { resetRecordingUI(); }
+      }
+    }
+    function tick() {
+      if (!isRecording) { if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; } return; }
+      const elapsed = performance.now() - startMs;
+      const timer = $('#recTimer');
+      if (timer) timer.textContent = 'Recording: ' + Math.max(0, Math.ceil((totalMs - elapsed) / 1000)) + 's left';
+      if (document.hidden && !warnedHidden) {
+        warnedHidden = true;
+        setStatus('Keep this window visible while recording - hidden tabs are throttled and frames will drop.');
+      }
+      try { drawFrame(); } catch (err) { /* keep recording */ }
+      if (elapsed >= totalMs) stopNow();
+    }
+    tick();
+    recordTimerId = setInterval(tick, Math.max(8, Math.floor(1000 / Math.max(1, fps))));
+  }
+  function recordingNotes(target, extra) {
+    return [
+      cropWarning(target) ? cropWarning(target) + '.' : '',
+      bannerOverlapsSafeZone(target) ? 'the title banner will sit over the platform UI band.' : '',
+      extra || ''
+    ].filter(Boolean).join(' Note: ');
+  }
+
+  /** Fast path: the pasted page's own canvas (2D, WebGL or WebGPU readback). */
+  async function recordStageVideo() {
+    if (isRecording) return;
+    const target = Object.assign({}, currentRatio);
+    const secs = recordSecondsSetting();
+    const fps = recordFpsSetting();
     const canvas = document.createElement('canvas');
     canvas.width = target.w; canvas.height = target.h;
     if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
@@ -601,12 +903,12 @@
     }
     isRecording = true; recordCancelled = false;
     $('#recBtn').disabled = true; $('#recCancelBtn').disabled = false;
-    setStatus('Preparing stageâ€¦');
+    setStatus('Preparing stage...');
     renderPreview();
     await waitForFrameReady();
     if (!frameCanvas()) {
       resetRecordingUI();
-      setStatus('Video export needs a <canvas> in the pasted HTML. Use Capture Thumbnail (.PNG) for DOM/SVG pages.');
+      setStatus('This page has no <canvas>. Switch Source to "Tab capture" to record DOM/3D animation as video.');
       return;
     }
     const flags = pageFlags();
@@ -618,117 +920,34 @@
     // Tell the page the export resolution, then capture every animation frame.
     postResize();
     setCaptureHot(true);
-    let recorder = null;
-    const chunks = [];
-    let chosenMime = 'video/webm';
-    const audioInput = $('#audioFile');
-    const audioFile = audioInput && audioInput.files && audioInput.files[0];
-    if (audioFile) {
-      try {
-        const arr = await audioFile.arrayBuffer();
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) throw new Error('Web Audio is not supported in this browser.');
-        const actx = new AC();
-        if (actx.state === 'suspended') { try { await actx.resume(); } catch (err) {} }
-        const buffer = await actx.decodeAudioData(arr);
-        const src = actx.createBufferSource();
-        src.buffer = buffer;
-        const dest = actx.createMediaStreamDestination();
-        src.connect(dest);
-        recordAudio = { ctx: actx, src: src, dest: dest };
-      } catch (err) {
-        stopRecordAudio();
-        setStatus('Audio could not be prepared (' + err.message + '). Recording video without audio.');
-      }
-    }
+
+    const audioTrack = await prepareAudioTrack();
+    // The user may have cancelled while the audio was decoding / permission prompt.
+    if (!isRecording || recordCancelled) { resetRecordingUI(); return; }
+    let stream = null, chosenMime = 'video/webm', recorder = null;
     try {
-      const stream = canvas.captureStream(fps);
-      const audioTrack = recordAudio.dest && recordAudio.dest.stream.getAudioTracks()[0];
+      stream = canvas.captureStream(fps);
       if (audioTrack) stream.addTrack(audioTrack);
-      const videoCandidates = [
-        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-        'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
-        'video/mp4;codecs=h264',
-        'video/mp4',
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp9',
-        'video/webm;codecs=vp8',
-        'video/webm'
-      ];
-      const audioCandidates = [
-        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-        'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp8,opus'
-      ];
-      const canCheck = typeof MediaRecorder.isTypeSupported === 'function';
-      const hasAudio = !!audioTrack;
-      if (canCheck) {
-        if (hasAudio) {
-          chosenMime = audioCandidates.find(function (m) { return MediaRecorder.isTypeSupported(m); }) ||
-            videoCandidates.find(function (m) { return MediaRecorder.isTypeSupported(m); }) || 'video/webm';
-        } else {
-          chosenMime = videoCandidates.find(function (m) { return MediaRecorder.isTypeSupported(m); }) || 'video/webm';
-        }
-      } else {
-        chosenMime = hasAudio ? audioCandidates[0] : 'video/webm';
-      }
-      if (hasAudio && audioCandidates.indexOf(chosenMime) === -1) {
+      chosenMime = chooseMime(!!audioTrack);
+      if (audioTrack && AUDIO_MIMES.indexOf(chosenMime) === -1) {
         try { stream.removeTrack(audioTrack); } catch (err) {}
         stopRecordAudio();
         setStatus('This browser cannot encode audio in the selected format. Recording video only.');
       }
-      const bps = Math.round(Math.min(16000000, Math.max(5000000, target.w * target.h * 0.006 * (fps / 30))));
-      try { recorder = new MediaRecorder(stream, { mimeType: chosenMime, videoBitsPerSecond: bps }); }
-      catch (err) {
-        try { recorder = new MediaRecorder(stream, { mimeType: chosenMime }); }
-        catch (err2) { recorder = new MediaRecorder(stream); chosenMime = recorder.mimeType || chosenMime; }
-      }
+      recorder = makeRecorder(stream, chosenMime, target, fps);
       if (recorder.mimeType) chosenMime = recorder.mimeType;
     } catch (err) {
       stopRecordAudio();
-      resetRecordingUI(); setStatus('Could not start recording: ' + err.message); return;
+      resetRecordingUI();
+      setStatus('Could not start recording: ' + err.message);
+      return;
     }
-    recorderRef = recorder;
-    recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-    recorder.onstop = function () {
-      recorderRef = null; resetRecordingUI();
-      if (recordCancelled) { setStatus('Recording cancelled.'); return; }
-      const ext = chosenMime.indexOf('mp4') !== -1 ? 'mp4' : 'webm';
-      const blob = new Blob(chunks, { type: chosenMime || 'video/webm' });
-      const name = 'video-' + target.ratio.replace(':', 'x') + '-' + secs + 's.' + ext;
-      const fmt = ext.toUpperCase();
-      const crop = cropWarning(target);
-      const ui = bannerOverlapsSafeZone(target) ? ' the title banner sits over the platform UI band.' : '';
-      const notes = [crop ? crop + '.' : '', ui.trim()].filter(Boolean).join(' Note: ');
-      if (currentUser) {
-        // Logged in: save to the local database library and keep a local download too.
-        setStatus('Saving ' + name + ' to your local libraryâ€¦');
-        uploadVideo(blob, name).then(function (ok) {
-          const extra = ok ? ' Saved to your local library (expires in ' + ttlHours + 'h).' : '';
-          setStatus('Exported ' + target.label + ' video (' + secs + 's ' + fmt + ').' + (notes ? ' Note: ' + notes : '') + extra);
-          const url = URL.createObjectURL(blob);
-          downloadBlob(url, name);
-          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        });
-      } else {
-        const url = URL.createObjectURL(blob);
-        downloadBlob(url, name);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        setStatus('Exported ' + target.label + ' video (' + secs + 's ' + fmt + ').' + (notes ? ' Note: ' + notes : '') + ' Log in to save it to the local library.');
-      }
-    };
-    const startMs = performance.now(), totalMs = secs * 1000;
-    function stopRecordingNow() {
-      if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
-      if (recorderRef && recorderRef.state !== 'inactive') {
-        try { recorderRef.stop(); } catch (err) { resetRecordingUI(); }
-      }
-      stopRecordAudio();
-    }
+    const chunks = [];
+    attachRecorder(recorder, chunks, chosenMime, target, secs);
     try {
       drawFrameToExportCanvas(canvas, target);
       if (recordAudio.src) { try { recordAudio.src.start(0); } catch (err) {} }
+      recordStartedAt = Date.now();
       recorder.start(500);
     } catch (err) {
       resetRecordingUI();
@@ -739,53 +958,252 @@
       }
       return;
     }
-    let warnedHidden = false;
-    function tick() {
-      if (!isRecording) { if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; } return; }
-      const elapsed = performance.now() - startMs;
-      $('#recTimer').textContent = 'Recording: ' + Math.max(0, Math.ceil((totalMs - elapsed) / 1000)) + 's left';
-      if (document.hidden && !warnedHidden) {
-        warnedHidden = true;
-        setStatus('Keep this window visible while recording - hidden tabs are throttled and frames will drop.');
-      }
-      try { drawFrameToExportCanvas(canvas, target); } catch (err) { /* keep recording */ }
-      if (elapsed >= totalMs) stopRecordingNow();
-    }
-    const glNote = flags.gpu ? 'WebGPU canvas detected - if frames look blank the page must copy its texture into a 2D canvas each frame.' : '';
-    const startNotes = [
-      cropWarning(target) ? cropWarning(target) + '.' : '',
-      bannerOverlapsSafeZone(target) ? 'the title banner will sit over the platform UI band.' : '',
-      glNote
-    ].filter(Boolean).join(' Note: ');
-    setStatus(startNotes ? 'Recording ' + target.label + ' - ' + startNotes : 'Recording ' + target.label + '...');
-    tick();
-    recordTimerId = setInterval(tick, Math.max(8, Math.floor(1000 / Math.max(1, fps))));
+    const gpuNote = flags.gpu ? 'WebGPU frames are copied from the GPU each frame, so the frame rate may be lower than 60 fps.' : '';
+    const notes = recordingNotes(target, gpuNote);
+    setStatus(notes ? 'Recording ' + target.label + ' - ' + notes : 'Recording ' + target.label + '...');
+    runRecordingLoop(secs, fps, function () { drawFrameToExportCanvas(canvas, target); });
   }
+
+  /**
+   * DOM / CSS-3D path: capture the browser tab, crop it to the stage and compose
+   * the banner/watermark on top. Compositing is the only way to record CSS 3D
+   * transforms, which no canvas rasterizer can reproduce.
+   */
+  async function recordTabVideo() {
+    if (isRecording) return;
+    const target = Object.assign({}, currentRatio);
+    const secs = recordSecondsSetting();
+    const fps = recordFpsSetting();
+    const canvas = document.createElement('canvas');
+    canvas.width = target.w; canvas.height = target.h;
+    if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+      setStatus('Browser MediaRecorder/captureStream not supported here.'); return;
+    }
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) {
+      setStatus('Tab capture is not available in this browser. Use a canvas animation or export a PNG still.');
+      return;
+    }
+    isRecording = true; recordCancelled = false;
+    $('#recBtn').disabled = true; $('#recCancelBtn').disabled = false;
+    setStatus('Maximising the stage for DOM/3D tab capture...');
+    enterFocusMode();
+    if ($('#focusStopBtn')) $('#focusStopBtn').disabled = true;
+    renderPreview();
+    await waitForFrameReady();
+    await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
+    if (!isRecording || recordCancelled) { resetRecordingUI(); return; }
+    // Re-apply the stage size after the preview has rendered, then let layout settle.
+    sizeFocusStage();
+    await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
+    if (!isRecording || recordCancelled) { resetRecordingUI(); return; }
+    const stageRect = $('#previewFrame').getBoundingClientRect();
+    const stageAspect = stageRect.height > 0 ? stageRect.width / stageRect.height : 0;
+    const aspectOff = Math.abs(stageAspect - (target.w / target.h)) > 0.02;
+
+    let display = null;
+    try {
+      setStatus('Share this tab: pick "This Tab" in the picker, then press Share.');
+      display = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: fps, width: { ideal: target.w }, height: { ideal: target.h } },
+        audio: false,
+        preferCurrentTab: true,
+        selfBrowserSurface: 'include',
+        surfaceSwitching: 'exclude',
+        systemAudio: 'exclude'
+      });
+    } catch (err) {
+      resetRecordingUI();
+      setStatus(err && err.name === 'NotAllowedError'
+        ? 'Tab capture was cancelled. Allow sharing "This Tab" to record DOM/3D animation.'
+        : 'Tab capture failed (' + (err && err.message ? err.message : err) + ').');
+      return;
+    }
+    if (!isRecording || recordCancelled) {
+      try { display.getTracks().forEach(function (t) { t.stop(); }); } catch (err) {}
+      resetRecordingUI();
+      return;
+    }
+    recordDisplay = display;
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = display;
+    recordVideoEl = video;
+    try {
+      await video.play();
+      if (!video.videoWidth) {
+        await new Promise(function (resolve) {
+          video.addEventListener('loadedmetadata', resolve, { once: true });
+          setTimeout(resolve, 2500);
+        });
+      }
+    } catch (err) {
+      // Autoplay can be refused; keep going and let the crop fall back to paper.
+      setStatus('Tab stream is not playing yet (' + err.message + ').');
+    }
+    if (!video.videoWidth) {
+      resetRecordingUI();
+      setStatus('The shared tab produced no video frames. Share "This Tab" and keep it visible, then try again.');
+      return;
+    }
+    const track = display.getVideoTracks()[0];
+    if (track) {
+      track.addEventListener('ended', function () {
+        if (isRecording) {
+          setStatus('Sharing stopped - saving what was recorded so far.');
+          finishRecording();
+        }
+      });
+    }
+
+    const audioTrack = await prepareAudioTrack();
+    // The user may have cancelled while the audio was decoding / permission prompt.
+    if (!isRecording || recordCancelled) { resetRecordingUI(); return; }
+    let stream = null, chosenMime = 'video/webm', recorder = null;
+    try {
+      stream = canvas.captureStream(fps);
+      if (audioTrack) stream.addTrack(audioTrack);
+      chosenMime = chooseMime(!!audioTrack);
+      if (audioTrack && AUDIO_MIMES.indexOf(chosenMime) === -1) {
+        try { stream.removeTrack(audioTrack); } catch (err) {}
+        stopRecordAudio();
+      }
+      recorder = makeRecorder(stream, chosenMime, target, fps);
+      if (recorder.mimeType) chosenMime = recorder.mimeType;
+    } catch (err) {
+      stopRecordAudio();
+      resetRecordingUI();
+      setStatus('Could not start recording: ' + err.message);
+      return;
+    }
+
+    function drawTabFrame() {
+      const ctx = canvas.getContext('2d');
+      const rect = $('#previewFrame').getBoundingClientRect();
+      // Crop the shared tab to the stage, then match the export aspect ratio so
+      // the captured pixels fill the frame without letterboxing or stretching.
+      const crop = G.viewportCrop(
+        rect,
+        { w: window.innerWidth, h: window.innerHeight },
+        { w: video.videoWidth, h: video.videoHeight },
+        target.w / target.h
+      );
+      const inner = crop ? { w: crop.sw, h: crop.sh } : { w: target.w, h: target.h };
+      composeFrame(ctx, target, null, function (context, dx, dy, dw, dh) {
+        if (crop && video.readyState >= 2) {
+          try { context.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, dx, dy, dw, dh); } catch (err) {}
+        }
+      }, inner);
+    }
+
+    const chunks = [];
+    attachRecorder(recorder, chunks, chosenMime, target, secs);
+    try {
+      drawTabFrame();
+      if (recordAudio.src) { try { recordAudio.src.start(0); } catch (err) {} }
+      recordStartedAt = Date.now();
+      recorder.start(500);
+      if ($('#focusStopBtn')) $('#focusStopBtn').disabled = false;
+    } catch (err) {
+      resetRecordingUI();
+      setStatus('Could not record the tab: ' + err.message);
+      return;
+    }
+    const stageNote = aspectOff
+      ? 'the stage did not match ' + target.ratio + ', so the capture is centre-cropped to fit.'
+      : 'Tab capture records at screen resolution, so maximise this window for a sharper export.';
+    const notes = recordingNotes(target, stageNote);
+    setStatus(notes ? 'Recording ' + target.label + ' (tab) - ' + notes : 'Recording ' + target.label + ' (tab capture)...');
+    runRecordingLoop(secs, fps, drawTabFrame);
+  }
+
+  /* ------------------------- focus stage ------------------------ */
+  /**
+   * Size the stage to the exact export aspect ratio. Tab capture crops the live
+   * iframe rect, so the stage must match the target ratio or the recording would
+   * have to letterbox (or cut) the page.
+   */
+  function sizeFocusStage() {
+    const aspect = currentRatio.w / currentRatio.h;
+    const availW = Math.max(240, window.innerWidth - 24);
+    const availH = Math.max(240, window.innerHeight - 68);
+    let boxW = availW, boxH = boxW / aspect;
+    if (boxH > availH) { boxH = availH; boxW = boxH * aspect; }
+    const box = $('#frameBox');
+    if (!box) return null;
+    const w = Math.round(boxW), h = Math.round(boxH);
+    box.style.flex = '0 0 auto';
+    box.style.width = w + 'px';
+    box.style.height = h + 'px';
+    layoutPreviewFrame();
+    paintPreviewBackdrop();
+    return { w: w, h: h };
+  }
+  function enterFocusMode() {
+    if (focusMode) return;
+    focusMode = true;
+    document.body.classList.add('recording-focus');
+    // Force a reflow so the focus CSS is applied before we measure.
+    void document.body.offsetWidth;
+    sizeFocusStage();
+  }
+  function exitFocusMode() {
+    if (!focusMode) return;
+    focusMode = false;
+    document.body.classList.remove('recording-focus');
+    fitFrameBox();
+    layoutPreviewFrame();
+    paintPreviewBackdrop();
+  }
+
   function stopRecordAudio() {
     const a = recordAudio;
     if (a && a.src) { try { a.src.stop(); } catch (err) {} }
     if (a && a.ctx) { try { a.ctx.close(); } catch (err) {} }
     recordAudio = { ctx: null, src: null, dest: null };
   }
+  function stopRecordDisplay() {
+    if (recordVideoEl) {
+      try { recordVideoEl.pause(); } catch (err) {}
+      try { recordVideoEl.srcObject = null; } catch (err) {}
+      recordVideoEl = null;
+    }
+    if (recordDisplay) {
+      try { recordDisplay.getTracks().forEach(function (t) { t.stop(); }); } catch (err) {}
+      recordDisplay = null;
+    }
+    exitFocusMode();
+  }
   function resetRecordingUI() {
     isRecording = false;
     if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
     stopRecordAudio();
+    stopRecordDisplay();
     setCaptureHot(false);
     if ($('#recBtn')) $('#recBtn').disabled = false;
     if ($('#recCancelBtn')) $('#recCancelBtn').disabled = true;
+    if ($('#focusStopBtn')) $('#focusStopBtn').disabled = true;
     if ($('#recTimer')) $('#recTimer').textContent = '';
   }
+  /** Stop now and keep what was recorded (used by the focus-mode button and by
+   *  the browser's "Stop sharing" bar). */
+  function finishRecording() {
+    if (!isRecording) return;
+    if (!recorderRef || recorderRef.state === 'inactive') {
+      // Still setting up (permission prompt, first frame): drop the take.
+      recordCancelled = true;
+      resetRecordingUI();
+      return;
+    }
+    if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
+    stopRecordAudio();
+    try { recorderRef.stop(); } catch (err) { resetRecordingUI(); }
+  }
+  /** Stop now and throw the take away. */
   function cancelRecording() {
     if (!isRecording) return;
     recordCancelled = true;
-    if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
-    stopRecordAudio();
-    if (recorderRef && recorderRef.state !== 'inactive') {
-      try { recorderRef.stop(); } catch (err) { resetRecordingUI(); }
-    } else {
-      resetRecordingUI();
-    }
+    finishRecording();
   }
 
   /* ------------------------ frame ready ------------------------- */
@@ -961,8 +1379,9 @@
     return btn;
   }
   function fitFrameBox() {
-    const maxW = Math.max(240, $('#stageContainer').clientWidth - 36);
-    const maxH = 440;
+    const focus = document.body.classList.contains('recording-focus');
+    const maxW = focus ? Math.max(240, window.innerWidth - 24) : Math.max(240, $('#stageContainer').clientWidth - 36);
+    const maxH = focus ? Math.max(240, window.innerHeight - 68) : 440;
     const aspect = currentRatio.w / currentRatio.h;
     let boxW = maxW, boxH = boxW / aspect;
     if (boxH > maxH) { boxH = maxH; boxW = boxH * aspect; }
@@ -975,7 +1394,8 @@
     frameReady = false; domSnapshots.clear();
     $('#previewFrame').srcdoc = buildAdaptedDocument($('#htmlInput').value);
     requestAnimationFrame(function () { postResize(); paintPreviewBackdrop(); });
-    setRenderStatus('Rendered in ' + currentRatio.label);
+    // Do not clobber the recording status while a capture is running.
+    if (!isRecording) setRenderStatus('Rendered in ' + currentRatio.label);
   }
 
   /* -------------------------- project --------------------------- */
@@ -1244,8 +1664,18 @@
     $('#clearBtn').addEventListener('click', clearEditor);
     $('#thumbBtn').addEventListener('click', captureThumbnail);
     $('#batchThumbBtn').addEventListener('click', captureAllRatioThumbnails);
-    $('#recBtn').addEventListener('click', recordStageVideo);
+    $('#recBtn').addEventListener('click', startRecording);
     $('#recCancelBtn').addEventListener('click', cancelRecording);
+    if ($('#focusStopBtn')) $('#focusStopBtn').addEventListener('click', finishRecording);
+    if ($('#recordSource')) {
+      $('#recordSource').addEventListener('change', function () {
+        updateExportSummary();
+        const src = resolvedRecordSource();
+        setStatus(src === 'tab'
+          ? 'Video source: tab capture. Recording will ask you to share "This Tab".'
+          : 'Video source: canvas readback. Records the page canvas directly.');
+      });
+    }
     $('#clearThumbsBtn').addEventListener('click', function () { savedThumbs = []; renderThumbnails(); setStatus('Cleared saved thumbnails.'); });
 
     $('#signupBtn').addEventListener('click', function () { doAuth('signup'); });
