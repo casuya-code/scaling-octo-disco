@@ -25,15 +25,16 @@
       </div>
 
       <div class="paste-guide" aria-labelledby="pasteGuideTitle">
-        <div class="section-title" id="pasteGuideTitle">Before you paste HTML</div>
+        <div class="section-title" id="pasteGuideTitle">Before you paste HTML (for best results)</div>
         <ol class="guide-list">
-          <li><strong>Use a full HTML page</strong> with a visible <code>&lt;canvas&gt;</code> animation for video export.</li>
-          <li><strong>Make it play on load</strong> and keep drawing frames while it runs; no click should be required to start.</li>
-          <li><strong>Use a high-resolution canvas</strong> (for example, 1080&times;1920 for vertical) to keep exports sharp.</li>
-          <li><strong>Keep key content centered</strong> with extra edge space. Preview each ratio and turn on Safe Zones before recording.</li>
-          <li><strong>Use local or same-origin assets.</strong> Cross-origin images can block thumbnail and video export.</li>
+          <li><strong>Paste one complete, self-contained HTML file.</strong> Put CSS/JS inside it. For the sharpest video export, animate a visible <code>&lt;canvas&gt;</code> (2D, WebGL, or WebGPU).</li>
+          <li><strong>Start automatically and keep animating.</strong> No clicks, logins, popups, or loading screens. Make the motion loop cleanly for the full recording length.</li>
+          <li><strong>Match the export size.</strong> Set your canvas to the target ratio (e.g. 1080&times;1920 for 9:16), or listen for the <code>studio:resize</code> event / <code>window.__studioSize</code> and resize your renderer and camera.</li>
+          <li><strong>Compose for every platform.</strong> Keep important text and subjects centered with extra edge space. Preview each ratio and turn on Safe Zones before recording.</li>
+          <li><strong>Use local, same-origin, or <code>data:</code> assets.</strong> Cross-origin images/fonts/media can taint the canvas and block PNG or video export.</li>
+          <li><strong>DOM/SVG/CSS 3D only?</strong> It works, but use <em>Video source &rarr; Tab capture</em> for video (canvas readback can&rsquo;t capture CSS 3D). Keep the tab visible while recording.</li>
         </ol>
-        <p class="guide-warning">Only paste HTML/JavaScript you trust. Its scripts run in the preview frame.</p>
+        <p class="guide-warning">Only paste HTML/JavaScript you trust. It runs in the preview frame.</p>
       </div>
 
       <div>
@@ -219,7 +220,7 @@
           <section class="panel">
             <div class="panel-head"><h2>Paste HTML Animation</h2></div>
             <textarea id="htmlInput" class="code-box code-input" spellcheck="false" aria-label="Paste HTML animation code" placeholder="Paste your full &lt;!DOCTYPE html&gt;... animation code here"></textarea>
-            <p class="note tiny">Preview runs pasted scripts in a same-origin frame (needed for canvas/export access). Paste only trusted HTML/JS.</p>
+            <p class="note tiny">Tip: follow the checklist in the sidebar for best exports. The preview runs pasted scripts in a same-origin frame (needed for canvas/export access), so paste only trusted HTML/JS.</p>
           </section>
 
           <section class="panel">
