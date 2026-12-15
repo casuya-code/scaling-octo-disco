@@ -98,7 +98,9 @@
             </select>
           </div>
         </div>
-        <p class="section-note">Video captures the stage canvas only, not the surrounding studio. Set duration to the animation's full loop length; adjust overlapping callouts in the pasted HTML.</p>
+        <label class="field-label" for="audioFile">Audio track (optional)</label>
+        <input type="file" id="audioFile" class="mock-input" accept="audio/*" aria-label="Optional audio track for the video export" />
+        <p class="section-note">Video captures the stage canvas only, not the surrounding studio. WebGL/3D canvases are captured automatically (preserveDrawingBuffer is forced on), and pasted pages receive a <code>studio:resize</code> event with the export size. Set duration to the animation's full loop length; adjust overlapping callouts in the pasted HTML.</p>
       </div>
 
       <div>

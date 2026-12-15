@@ -48,6 +48,7 @@
   let frameReady = false;
   let recorderRef = null;
   let recordTimerId = null;
+  let recordAudio = { ctx: null, src: null, dest: null };
   let recordCancelled = false;
   let history = [];
   let historyIndex = -1;
@@ -56,13 +57,69 @@
   /* --------------------------- helpers -------------------------- */
   function frameCanvas() {
     try {
+      const win = $('#previewFrame').contentWindow;
+      if (win && win.__studioFrame && win.__studioFrame.width > 0) {
+        // The in-page hook snapshots canvases right after each animation frame.
+        // This keeps WebGL drawing buffers valid (they clear after compositing).
+        if (!win.__studioCaptureHot && win.__studioCapture && (!win.__studioFrameAt || Date.now() - win.__studioFrameAt > 200)) {
+          try { win.__studioCapture(); } catch (err) {}
+        }
+        if (win.__studioFrame && win.__studioFrame.width > 0) return win.__studioFrame;
+      }
       const doc = $('#previewFrame').contentDocument;
       return (doc && doc.querySelector('canvas')) || null;
     } catch (err) { return null; }
   }
+  function setCaptureHot(on) {
+    try {
+      const win = $('#previewFrame').contentWindow;
+      if (win) win.__studioCaptureHot = !!on;
+    } catch (err) {}
+  }
   function pageSize() {
     const c = frameCanvas();
     return c && c.width > 0 && c.height > 0 ? { w: c.width, h: c.height } : null;
+  }
+  function pageFlags() {
+    try {
+      const win = $('#previewFrame').contentWindow;
+      return {
+        gl: !!(win && win.__studioHasGL),
+        gpu: !!(win && win.__studioHasWebGPU),
+        frame: !!(win && win.__studioFrame),
+        tainted: !!(win && win.__studioTainted)
+      };
+    } catch (err) { return { gl: false, gpu: false, frame: false, tainted: false }; }
+  }
+  let dom3dCache = { key: '', value: false };
+  function detectDom3d() {
+    let doc = null;
+    try { doc = $('#previewFrame').contentDocument; } catch (err) { return false; }
+    if (!doc || !doc.body) return false;
+    const key = ($('#htmlInput').value || '').length + ':' + currentRatio.ratio + ':' + (doc.body.textContent || '').length;
+    if (dom3dCache.key === key) return dom3dCache.value;
+    let found = false;
+    const win = doc.defaultView;
+    const els = doc.body.querySelectorAll('*');
+    const n = Math.min(els.length, 600);
+    for (let i = 0; i < n && !found; i++) {
+      try {
+        const cs = win.getComputedStyle(els[i]);
+        if (cs.transformStyle === 'preserve-3d' ||
+          (cs.transform && cs.transform.indexOf('matrix3d') === 0) ||
+          (cs.perspective && cs.perspective !== 'none')) found = true;
+      } catch (err) {}
+    }
+    dom3dCache = { key: key, value: found };
+    return found;
+  }
+  function postResize() {
+    try {
+      const win = $('#previewFrame').contentWindow;
+      if (win && win.postMessage) {
+        win.postMessage({ type: 'studio:resize', width: currentRatio.w, height: currentRatio.h, ratio: currentRatio.ratio }, '*');
+      }
+    } catch (err) {}
   }
   function bannerInput() {
     return { title: ($('#thumbTitle').value || '').trim(), sub: ($('#thumbSubtitle').value || '').trim() };
@@ -106,7 +163,9 @@
     };
     const canMp4 = typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function' &&
       ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=h264', 'video/mp4'].some(function (m) { return MediaRecorder.isTypeSupported(m); });
-    put('esOutput', currentRatio.w + 'x' + currentRatio.h + ' ' + (canMp4 ? 'MP4' : 'WebM'));
+    const flags = pageFlags();
+    const kinds = (flags.gl ? ' \u00b7 WebGL' : '') + (flags.gpu ? ' \u00b7 WebGPU' : '');
+    put('esOutput', currentRatio.w + 'x' + currentRatio.h + ' ' + (canMp4 ? 'MP4' : 'WebM') + kinds, flags.gpu ? 'warn-text' : '');
     const fit = fitMode();
     put('esFit', fit === 'cover' ? 'Fill Frame' : 'Fit Inside', fit === 'cover' ? 'warn-text' : 'good-text');
 
@@ -123,13 +182,19 @@
       put('esCrop', 'full â€” nothing cut', 'good-text');
     }
 
+    if (!pageSize() && detectDom3d()) {
+      put('esCrop', '3D DOM \u00b7 PNG still only (flattened)', 'warn-text');
+    }
+
     const fps = Math.max(1, Math.min(60, parseInt($('#recordFps').value, 10) || 60));
     put('esFps', fps + ' fps');
 
     const secs = Math.max(2, Math.min(60, parseInt($('#recordSeconds').value, 10) || 18));
-    put('esSave', currentUser
-      ? 'local library Â· ' + secs + 's Â· ' + ttlHours + 'h expiry'
-      : 'download only Â· ' + secs + 's');
+    const audioEl = $('#audioFile');
+    const hasAudio = !!(audioEl && audioEl.files && audioEl.files[0]);
+    put('esSave', (currentUser
+      ? 'local library \u00b7 ' + secs + 's \u00b7 ' + ttlHours + 'h expiry'
+      : 'download only \u00b7 ' + secs + 's') + (hasAudio ? ' + audio' : ''));
   }
 
   function cropWarning(target) {
@@ -141,6 +206,124 @@
     return parts.length ? 'Fill Frame crops ' + parts.join(' and ') : '';
   }
 
+  /* --------------------- in-page capture hook ------------------- */
+  // Injected into the preview document. It does three jobs:
+  //  1. Forces preserveDrawingBuffer:true on WebGL contexts, so the drawing
+  //     buffer stays readable when the studio composes frames outside the
+  //     page's own render loop (otherwise async reads return transparent).
+  //  2. Snapshots the largest visible canvas right after each animation frame,
+  //     while the page's drawing buffer is guaranteed valid.
+  //  3. Relays resize requests as a "studio:resize" CustomEvent so pasted pages
+  //     can size their renderer to the export resolution.
+  const CAPTURE_HOOK = '<script id="studio-capture-hook">' + [
+    '(function(){',
+    '  if (window.__studioHook) return; window.__studioHook = true;',
+    '  var raf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : null;',
+    '  var lastAt = 0;',
+    '  try {',
+    '    var proto = window.HTMLCanvasElement && HTMLCanvasElement.prototype;',
+    '    var origCtx = proto && proto.getContext;',
+    '    if (origCtx) {',
+    '      proto.getContext = function (type, attrs) {',
+    '        if (type === "webgl" || type === "experimental-webgl" || type === "webgl2") {',
+    '          window.__studioHasGL = true;',
+    '          var a = {}; if (attrs) for (var k in attrs) a[k] = attrs[k];',
+    '          a.preserveDrawingBuffer = true;',
+    '          try { return origCtx.call(this, type, a); } catch (e) { return null; }',
+    '        }',
+    '        if (type === "webgpu") window.__studioHasWebGPU = true;',
+    '        return origCtx.apply(this, arguments);',
+    '      };',
+    '    }',
+    '  } catch (e) {}',
+    '  function eachCanvas(root, out) {',
+    '    var list; try { list = root.querySelectorAll("canvas"); } catch (e) { return; }',
+    '    for (var i = 0; i < list.length; i++) out.push(list[i]);',
+    '    var els; try { els = root.querySelectorAll("*"); } catch (e) { return; }',
+    '    for (var j = 0; j < els.length; j++) { var sr = els[j].shadowRoot; if (sr) eachCanvas(sr, out); }',
+    '  }',
+    '  function pick() {',
+    '    var all = [], best = null, bestScore = -1;',
+    '    eachCanvas(document, all);',
+    '    for (var i = 0; i < all.length; i++) {',
+    '      var c = all[i], w = c.width || 0, h = c.height || 0;',
+    '      if (!w || !h) continue;',
+    '      var r = null; try { r = c.getBoundingClientRect(); } catch (e) {}',
+    '      var visible = r && r.width > 0 && r.height > 0;',
+    '      var score = (visible ? 1e12 : 0) + w * h;',
+    '      if (score > bestScore) { bestScore = score; best = c; }',
+    '    }',
+    '    return best;',
+    '  }',
+    '  function capture() {',
+    '    var best = pick();',
+    '    if (!best) { window.__studioFrame = null; return; }',
+    '    var sample = window.__studioSample;',
+    '    if (!sample) { sample = window.__studioSample = document.createElement("canvas"); }',
+    '    if (sample.width !== 8 || sample.height !== 8) { sample.width = 8; sample.height = 8; }',
+    '    var sctx = sample.getContext("2d", { willReadFrequently: true });',
+    '    sctx.clearRect(0, 0, 8, 8);',
+    '    try { sctx.drawImage(best, 0, 0, 8, 8); } catch (e) {',
+    '      window.__studioTainted = true;',
+    '      window.__studioFrameError = String(e && e.message || e);',
+    '      return;',
+    '    }',
+    '    var any = false;',
+    '    try {',
+    '      var d = sctx.getImageData(0, 0, 8, 8).data;',
+    '      for (var i = 3; i < d.length; i += 4) { if (d[i] > 8) { any = true; break; } }',
+    '    } catch (e) {',
+    '      window.__studioTainted = true;',
+    '      window.__studioFrameError = String(e && e.message || e);',
+    '      return;',
+    '    }',
+    '    window.__studioTainted = false;',
+    '    window.__studioBlank = !any;',
+    '    if (!any) { window.__studioFrameAt = Date.now(); return; }',
+    '    var out = window.__studioFrame;',
+    '    if (!out) { out = document.createElement("canvas"); window.__studioFrame = out; }',
+    '    if (out.width !== best.width || out.height !== best.height) { out.width = best.width; out.height = best.height; }',
+    '    var ctx = out.getContext("2d");',
+    '    ctx.clearRect(0, 0, out.width, out.height);',
+    '    try { ctx.drawImage(best, 0, 0); } catch (e) {',
+    '      window.__studioFrame = null;',
+    '      window.__studioTainted = true;',
+    '      window.__studioFrameError = String(e && e.message || e);',
+    '      return;',
+    '    }',
+    '    window.__studioFrameAt = Date.now();',
+    '  }',
+    '  window.__studioCapture = capture;',
+    '  function schedule() {',
+    '    setTimeout(function () {',
+    '      try { capture(); } catch (e) {}',
+    '      schedule();',
+    '    }, window.__studioCaptureHot ? 16 : 250);',
+    '  }',
+    '  if (raf) {',
+    '    window.requestAnimationFrame = function (cb) {',
+    '      return raf(function (ts) {',
+    '        try { if (typeof cb === "function") cb.call(window, ts); } finally {',
+    '          var now = Date.now();',
+    '          var gap = window.__studioCaptureHot ? 0 : 120;',
+    '          if (now - lastAt > gap) { lastAt = now; try { capture(); } catch (e) {} }',
+    '        }',
+    '      });',
+    '    };',
+    '  }',
+    '  window.addEventListener("message", function (ev) {',
+    '    var d = ev.data;',
+    '    if (!d || d.type !== "studio:resize") return;',
+    '    window.__studioSize = d;',
+    '    try {',
+    '      window.dispatchEvent(new CustomEvent("studio:resize", { detail: d }));',
+    '      document.dispatchEvent(new CustomEvent("studio:resize", { detail: d }));',
+    '    } catch (e) {}',
+    '  });',
+    '  setTimeout(function () { try { capture(); } catch (e) {} schedule(); }, 0);',
+    '})();'
+  ].join('\n') + '</script>';
+
   /* --------------------------- adaptation ----------------------- */
   function buildAdaptedDocument(rawHtml) {
     const fit = fitMode();
@@ -150,7 +333,13 @@
     const containCss = 'body{position:relative!important;}canvas,video,svg{position:absolute!important;top:50%!important;left:50%!important;transform:translate(-50%,-50%)!important;width:auto!important;height:auto!important;margin:0!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;}';
     const coverCss = 'canvas,video,svg{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important;}';
     const style = '<style id="studio-ratio-adapter">' + commonCss + (fit === 'cover' ? coverCss : containCss) + '</style>';
-    return /<\/head>/i.test(clean) ? clean.replace(/<\/head>/i, style + '</head>') : style + clean;
+    let doc = clean;
+    if (/<\/head>/i.test(doc)) doc = doc.replace(/<\/head>/i, style + '</head>');
+    else doc = style + doc;
+    if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, function (m) { return m + CAPTURE_HOOK; });
+    else if (/<html[^>]*>/i.test(doc)) doc = doc.replace(/<html[^>]*>/i, function (m) { return m + '<head>' + CAPTURE_HOOK + '</head>'; });
+    else doc = CAPTURE_HOOK + doc;
+    return doc;
   }
 
   /* --------------------------- painting ------------------------- */
@@ -420,12 +609,43 @@
       setStatus('Video export needs a <canvas> in the pasted HTML. Use Capture Thumbnail (.PNG) for DOM/SVG pages.');
       return;
     }
+    const flags = pageFlags();
+    if (flags.tainted) {
+      resetRecordingUI();
+      setStatus('Recording blocked: the page uses cross-origin images/textures (tainted canvas). Host assets locally or add CORS headers.');
+      return;
+    }
+    // Tell the page the export resolution, then capture every animation frame.
+    postResize();
+    setCaptureHot(true);
     let recorder = null;
     const chunks = [];
     let chosenMime = 'video/webm';
+    const audioInput = $('#audioFile');
+    const audioFile = audioInput && audioInput.files && audioInput.files[0];
+    if (audioFile) {
+      try {
+        const arr = await audioFile.arrayBuffer();
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) throw new Error('Web Audio is not supported in this browser.');
+        const actx = new AC();
+        if (actx.state === 'suspended') { try { await actx.resume(); } catch (err) {} }
+        const buffer = await actx.decodeAudioData(arr);
+        const src = actx.createBufferSource();
+        src.buffer = buffer;
+        const dest = actx.createMediaStreamDestination();
+        src.connect(dest);
+        recordAudio = { ctx: actx, src: src, dest: dest };
+      } catch (err) {
+        stopRecordAudio();
+        setStatus('Audio could not be prepared (' + err.message + '). Recording video without audio.');
+      }
+    }
     try {
       const stream = canvas.captureStream(fps);
-      const candidates = [
+      const audioTrack = recordAudio.dest && recordAudio.dest.stream.getAudioTracks()[0];
+      if (audioTrack) stream.addTrack(audioTrack);
+      const videoCandidates = [
         'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
         'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
         'video/mp4;codecs=h264',
@@ -435,8 +655,29 @@
         'video/webm;codecs=vp8',
         'video/webm'
       ];
+      const audioCandidates = [
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/mp4;codecs=avc1.4D401E,mp4a.40.2',
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus'
+      ];
       const canCheck = typeof MediaRecorder.isTypeSupported === 'function';
-      chosenMime = (canCheck && candidates.find(function (m) { return MediaRecorder.isTypeSupported(m); })) || 'video/webm';
+      const hasAudio = !!audioTrack;
+      if (canCheck) {
+        if (hasAudio) {
+          chosenMime = audioCandidates.find(function (m) { return MediaRecorder.isTypeSupported(m); }) ||
+            videoCandidates.find(function (m) { return MediaRecorder.isTypeSupported(m); }) || 'video/webm';
+        } else {
+          chosenMime = videoCandidates.find(function (m) { return MediaRecorder.isTypeSupported(m); }) || 'video/webm';
+        }
+      } else {
+        chosenMime = hasAudio ? audioCandidates[0] : 'video/webm';
+      }
+      if (hasAudio && audioCandidates.indexOf(chosenMime) === -1) {
+        try { stream.removeTrack(audioTrack); } catch (err) {}
+        stopRecordAudio();
+        setStatus('This browser cannot encode audio in the selected format. Recording video only.');
+      }
       const bps = Math.round(Math.min(16000000, Math.max(5000000, target.w * target.h * 0.006 * (fps / 30))));
       try { recorder = new MediaRecorder(stream, { mimeType: chosenMime, videoBitsPerSecond: bps }); }
       catch (err) {
@@ -445,6 +686,7 @@
       }
       if (recorder.mimeType) chosenMime = recorder.mimeType;
     } catch (err) {
+      stopRecordAudio();
       resetRecordingUI(); setStatus('Could not start recording: ' + err.message); return;
     }
     recorderRef = recorder;
@@ -482,24 +724,54 @@
       if (recorderRef && recorderRef.state !== 'inactive') {
         try { recorderRef.stop(); } catch (err) { resetRecordingUI(); }
       }
+      stopRecordAudio();
     }
-    try { drawFrameToExportCanvas(canvas, target); recorder.start(500); }
-    catch (err) { resetRecordingUI(); setStatus('Could not record: ' + err.message); return; }
+    try {
+      drawFrameToExportCanvas(canvas, target);
+      if (recordAudio.src) { try { recordAudio.src.start(0); } catch (err) {} }
+      recorder.start(500);
+    } catch (err) {
+      resetRecordingUI();
+      if (err && err.name === 'SecurityError') {
+        setStatus('Export blocked: the page uses cross-origin images/textures (tainted canvas). Host assets locally or add CORS headers.');
+      } else {
+        setStatus('Could not record: ' + err.message);
+      }
+      return;
+    }
+    let warnedHidden = false;
     function tick() {
       if (!isRecording) { if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; } return; }
       const elapsed = performance.now() - startMs;
       $('#recTimer').textContent = 'Recording: ' + Math.max(0, Math.ceil((totalMs - elapsed) / 1000)) + 's left';
+      if (document.hidden && !warnedHidden) {
+        warnedHidden = true;
+        setStatus('Keep this window visible while recording - hidden tabs are throttled and frames will drop.');
+      }
       try { drawFrameToExportCanvas(canvas, target); } catch (err) { /* keep recording */ }
       if (elapsed >= totalMs) stopRecordingNow();
     }
-    const startNotes = [cropWarning(target) ? cropWarning(target) + '.' : '',
-      bannerOverlapsSafeZone(target) ? 'the title banner will sit over the platform UI band.' : ''].filter(Boolean).join(' Note: ');
+    const glNote = flags.gpu ? 'WebGPU canvas detected - if frames look blank the page must copy its texture into a 2D canvas each frame.' : '';
+    const startNotes = [
+      cropWarning(target) ? cropWarning(target) + '.' : '',
+      bannerOverlapsSafeZone(target) ? 'the title banner will sit over the platform UI band.' : '',
+      glNote
+    ].filter(Boolean).join(' Note: ');
     setStatus(startNotes ? 'Recording ' + target.label + ' - ' + startNotes : 'Recording ' + target.label + '...');
     tick();
-    recordTimerId = setInterval(tick, Math.max(33, Math.floor(1000 / Math.max(1, fps))));
+    recordTimerId = setInterval(tick, Math.max(8, Math.floor(1000 / Math.max(1, fps))));
+  }
+  function stopRecordAudio() {
+    const a = recordAudio;
+    if (a && a.src) { try { a.src.stop(); } catch (err) {} }
+    if (a && a.ctx) { try { a.ctx.close(); } catch (err) {} }
+    recordAudio = { ctx: null, src: null, dest: null };
   }
   function resetRecordingUI() {
     isRecording = false;
+    if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
+    stopRecordAudio();
+    setCaptureHot(false);
     if ($('#recBtn')) $('#recBtn').disabled = false;
     if ($('#recCancelBtn')) $('#recCancelBtn').disabled = true;
     if ($('#recTimer')) $('#recTimer').textContent = '';
@@ -507,8 +779,13 @@
   function cancelRecording() {
     if (!isRecording) return;
     recordCancelled = true;
-    if (recorderRef && recorderRef.state !== 'inactive') recorderRef.stop();
-    else resetRecordingUI();
+    if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
+    stopRecordAudio();
+    if (recorderRef && recorderRef.state !== 'inactive') {
+      try { recorderRef.stop(); } catch (err) { resetRecordingUI(); }
+    } else {
+      resetRecordingUI();
+    }
   }
 
   /* ------------------------ frame ready ------------------------- */
@@ -658,7 +935,7 @@
     btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true');
     currentRatio = makeRatio(btn.dataset.ratio, parseInt(btn.dataset.w, 10), parseInt(btn.dataset.h, 10), btn.dataset.platform, btn.dataset.label);
     $('#activeSpec').textContent = currentRatio.label + ' â€¢ ' + currentRatio.w + 'Ã—' + currentRatio.h;
-    fitFrameBox(); renderSafeZones(); setRenderStatus('Switched stage to ' + currentRatio.label);
+    fitFrameBox(); renderSafeZones(); postResize(); setRenderStatus('Switched stage to ' + currentRatio.label);
   }
   function applyCustomRatio(silent) {
     const w = parseInt($('#customW').value, 10);
@@ -697,7 +974,7 @@
     fitFrameBox(); renderSafeZones();
     frameReady = false; domSnapshots.clear();
     $('#previewFrame').srcdoc = buildAdaptedDocument($('#htmlInput').value);
-    requestAnimationFrame(paintPreviewBackdrop);
+    requestAnimationFrame(function () { postResize(); paintPreviewBackdrop(); });
     setRenderStatus('Rendered in ' + currentRatio.label);
   }
 
@@ -1015,7 +1292,13 @@
     $('#frameBox').addEventListener('transitionend', paintPreviewBackdrop);
     window.addEventListener('resize', function () { fitFrameBox(); paintPreviewBackdrop(); });
 
-    $('#previewFrame').addEventListener('load', function () { frameReady = true; paintPreviewBackdrop(); });
+    $('#previewFrame').addEventListener('load', function () {
+      frameReady = true;
+      postResize();
+      paintPreviewBackdrop();
+      // Canvas type/size is only known once the page has run its scripts.
+      setTimeout(updateExportSummary, 300);
+    });
 
     let inputTimer = null;
     $('#htmlInput').addEventListener('input', function () {
@@ -1037,6 +1320,7 @@
     $('#recordFps').addEventListener('change', updateExportSummary);
     $('#recordSeconds').addEventListener('input', updateExportSummary);
     $('#recordSeconds').addEventListener('change', updateExportSummary);
+    $('#audioFile').addEventListener('change', updateExportSummary);
     $('#thumbTitle').addEventListener('input', updateExportSummary);
     $('#thumbSubtitle').addEventListener('input', updateExportSummary);
     $('#recordSeconds').addEventListener('change', function () {

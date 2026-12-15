@@ -92,8 +92,53 @@ and exports match the preview.
   with a high video bitrate. Choose a duration that matches the animation's loop
   length (up to 60 seconds); the studio cannot change callout timing in pasted HTML.
   Recording can be cancelled.
+- **Optional audio track**: pick an audio file and it is decoded with the Web Audio
+  API and muxed into the recording when the browser can encode audio (MP4/AAC or
+  WebM/Opus). If it cannot, the studio says so and records video only.
 - **Banner** reserves its own band (8.5% title-only, 12.5% with subtitle) so it never
   covers the artwork.
+
+## 3D & WebGL capture
+
+Pasted pages are captured through a small hook (`studio-capture-hook`) injected into
+the preview document, so 3D scenes export as real video instead of blank frames:
+
+- **`preserveDrawingBuffer` is forced on** for `webgl`, `experimental-webgl` and
+  `webgl2` contexts created by the page (three.js, babylon.js, raw WebGL, etc.).
+  Without it the browser clears the drawing buffer after compositing, so reads made
+  outside the page's render loop return transparent pixels.
+- **Frames are snapshotted right after each animation frame**, plus on a timer, so
+  pages driven by `requestAnimationFrame` or `setInterval` both capture. The largest
+  visible canvas wins, including canvases inside open shadow roots.
+- **Blank frames are skipped** instead of overwriting the last good frame, so a
+  page that clears and redraws cannot flash transparent video.
+- **Tainted canvases abort early** with a CORS message instead of producing an
+  unusable file.
+- **Resize protocol**: on load and on every ratio change the studio posts
+  `{ type: 'studio:resize', width, height, ratio }` into the frame and dispatches a
+  `studio:resize` `CustomEvent` on both `window` and `document`. The request is also
+  available as `window.__studioSize`. Listen for it to size your renderer to the
+  export resolution instead of upscaling a small canvas:
+
+  ```html
+  <script>
+    window.addEventListener('studio:resize', function (e) {
+      var d = e.detail;                 // { width, height, ratio }
+      renderer.setSize(d.width, d.height, false);
+      camera.aspect = d.width / d.height;
+      camera.updateProjectionMatrix();
+    });
+  </script>
+  ```
+
+- **Keep the tab visible while recording.** Browsers throttle hidden tabs to about
+  1 FPS, which drops frames; the status line warns you if the window is hidden.
+- **WebGPU is not handled automatically**: `getContext('webgpu')` has no
+  `preserveDrawingBuffer`, so copy the swap-chain texture into a 2D canvas each frame
+  if you export WebGPU content.
+- **CSS/DOM 3D cannot be recorded.** Pages using `perspective`, `transform-style:
+  preserve-3d` or `rotate3d` without a `<canvas>` export a flattened still PNG, and
+  the export summary flags this.
 
 ## Security
 
@@ -112,6 +157,8 @@ and exports match the preview.
 - Safe-zone overlays with labels for every platform
 - Per-ratio and batch PNG capture
 - Video recording (MP4 when supported, WebM fallback) with FPS choice and cancel
+- WebGL/3D canvas capture with automatic `preserveDrawingBuffer`, resize events and blank-frame protection
+- Optional audio track muxed into the recording
 - Undo/redo (Ctrl+Z / Ctrl+Shift+Z) and local project save/load
 - Responsive sidebar drawer on mobile
 - Keyboard focus styles, skip link, `aria-live` status announcements
@@ -126,7 +173,10 @@ python tests/test_server.py      # starts its own server on a test port
 
 ## Known limitations
 
-- DOM/SVG pages export a static still image; CSS/SVG animation is not replayed.
+- DOM/SVG pages export a static still image; CSS/SVG animation is not replayed, so CSS 3D
+  transforms are flattened in PNG captures.
+- Hidden or minimised tabs are throttled by the browser; keep the studio visible while
+  recording. WebGPU pages need their own per-frame texture copy.
 - Cross-origin images taint the canvas; such captures are refused with a message.
 - Saved projects live in this browser's localStorage; videos live in the local DB.
 - Video format depends on browser support: MP4 (H.264) when available, otherwise WebM (VP9/VP8). For Facebook/Instagram, use a browser/build that supports MP4 recording or convert WebM to MP4.
